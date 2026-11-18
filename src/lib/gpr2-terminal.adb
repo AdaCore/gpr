@@ -116,6 +116,18 @@ package body GPR2.Terminal is
       return (Output => Null_Unbounded_String, Cursor_Row => Cursor_Row);
    end Create_Frame;
 
+   ---------
+   -- Dim --
+   ---------
+
+   function Dim (Text : String) return String is
+   begin
+      if Ada.Environment_Variables.Value ("NO_COLOR", "") /= "" then
+         return Text;
+      end if;
+      return ASCII.ESC & "[2m" & Text & ASCII.ESC & "[22m";
+   end Dim;
+
    -----------
    -- Flush --
    -----------

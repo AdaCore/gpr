@@ -25,6 +25,10 @@ package GPR2.Terminal is
    --  Use the terminal's ANSI palette to respect light and dark themes.
    --  Honor NO_COLOR when it is set to a nonempty value.
 
+   function Dim (Text : String) return String;
+   --  Use the terminal's faint attribute; restore normal intensity afterwards.
+   --  Honor NO_COLOR when it is set to a nonempty value.
+
    function Supports_UTF8 return Boolean;
    --  Whether the output encoding permits UTF-8. Keep an ASCII fallback on
    --  Windows, where the console code page can differ from the locale.

@@ -248,7 +248,9 @@ package body GPR2.Reporter.Terminal is
                              when Any_Error => TTY.Red,
                              when Warning   => TTY.Yellow,
                              when others    => TTY.Green)) & " "
-                       & Self.Activities.Running (Index).Text & ASCII.LF);
+                       & TTY.Dim
+                           (To_String (Self.Activities.Running (Index).Text))
+                       & ASCII.LF);
             end if;
             Self.Activities.Running.Delete (Index);
             return;

@@ -22,6 +22,8 @@ DOT = "\u25cf"
 GREEN_DOT = f"\x1b[32m{DOT}\x1b[39m"
 WARNING_DOT = f"\x1b[33m{DOT}\x1b[39m"
 RED_DOT = f"\x1b[31m{DOT}\x1b[39m"
+DIM = "\x1b[2m"
+NORMAL_INTENSITY = "\x1b[22m"
 ENV = dict(os.environ, TERM="xterm-256color", LC_ALL="C.UTF-8")
 ENV.pop("NO_COLOR", None)
 
@@ -166,8 +168,13 @@ status, output, _ = run_terminal(["./test"])
 assert status == 0
 assert len(set(output) & set(FRAMES)) >= 2, repr(output)
 assert output.count(GREEN_DOT) == 2, repr(output)
-assert f"{GREEN_DOT} first action" in output
-assert f"{GREEN_DOT} second action" in output
+assert f"{GREEN_DOT} {DIM}first action{NORMAL_INTENSITY}" in output
+assert f"{GREEN_DOT} {DIM}second action{NORMAL_INTENSITY}" in output
+# Only completed labels are dimmed; dots, diagnostics and unfinished labels
+# keep normal intensity, with every dimmed span reset before subsequent output.
+assert re.findall(r"\x1b\[2m(.*?)\x1b\[22m", output) == [
+    "first action", "second action"]
+assert output.count(DIM) == output.count(NORMAL_INTENSITY) == 2
 assert render(output) == (
     f"diagnostic\n{completed}"
 ), repr(output)
@@ -179,7 +186,7 @@ plain(error.decode())
 # Completion colors reflect severity; NO_COLOR disables every color.
 for mode, marker in (("failed", RED_DOT), ("warning", WARNING_DOT)):
     status, output, _ = run_terminal(["./test", mode])
-    assert status == 0 and f"{marker} {mode} action" in output
+    assert status == 0 and f"{marker} {DIM}{mode} action{NORMAL_INTENSITY}" in output
     assert GREEN_DOT not in output
     assert render(output) == f"{DOT} {mode} action"
     status, output, _ = run_terminal(["./test", mode], dict(ENV, NO_COLOR="1"))
@@ -190,9 +197,10 @@ for term, colorterm in (("xterm", ""), ("xterm-256color", "truecolor"),
                         ("xterm", "24bit")):
     status, output, _ = run_terminal(["./test", "warning"],
                                      dict(ENV, TERM=term, COLORTERM=colorterm))
-    assert status == 0 and f"{WARNING_DOT} warning action" in output
+    assert status == 0 and f"{WARNING_DOT} {DIM}warning action{NORMAL_INTENSITY}" in output
 status, output, _ = run_terminal(["./test"], dict(ENV, NO_COLOR="1"))
 assert status == 0 and "\x1b[32m" not in output
+assert DIM not in output and NORMAL_INTENSITY not in output
 assert render(output) == f"diagnostic\n{completed}"
 
 # The plain Console reporter never animates, including on a compatible tty.
@@ -281,6 +289,7 @@ for locale, frame in (("C.UTF-8", FRAMES[4]), ("C", "|")):
     assert output.count("first action") == 2, repr(output)
     assert output.count("second action") == 2, repr(output)
     active = output.rsplit(erase, 1)[0]
+    assert DIM not in output and NORMAL_INTENSITY not in output
     assert render(active) == (
         f"{frame} first action\n{frame} second action")
     dot = DOT if locale == "C.UTF-8" else "*"
@@ -383,6 +392,8 @@ assert render(output) == f"{DOT} first action"
 status, output, _ = run_terminal(["./test", "complete"])
 assert status == 0
 assert render(output) == f"{DOT} first action\n{DOT} second action\ndiagnostic"
+assert re.findall(r"\x1b\[2m(.*?)\x1b\[22m", output) == [
+    "first action", "second action"]
 status, output, error = run_terminal(["./test", "complete"], separate_error=True)
 assert status == 0 and error == b"diagnostic\n"
 assert render(output) == f"{DOT} first action\n{DOT} second action"
