@@ -524,7 +524,7 @@ lines = render(output).splitlines()
 label = next(index for index, line in enumerate(lines)
              if line.startswith(f"{DOT} ") and line.endswith("style_main.adb"))
 assert "(style)" in lines[label + 1], lines
-for options in (["-q"], ["-v"]):
+for options in (["-q"], ["--no-progress-bar"], ["-v"]):
     status, output, _ = run_terminal(style_command + options)
     assert status == 0 and render(output).count("(style)") == 1
     if options == ["-q"]:
@@ -532,20 +532,83 @@ for options in (["-q"], ["-v"]):
     else:
         plain(output)
 
-for option in ("-q", "-v"):
-    status, output, _ = run_terminal(command + [option], build_env)
+# Plain output keeps ordinary action messages and disables all indicators.
+for options in (["--no-progress-bar"],
+                ["--no-progress-bar", "--no-progress-bar"]):
+    status, output, _ = run_terminal(command + options, build_env)
     assert status == 0
     plain(output)
-status, output, _ = run_terminal(command, dict(build_env, FAIL_CC="1"))
-assert status != 0
-assert render(output).count("sentinel failure") == 1
-assert not any(frame in render(output) for frame in FRAMES)
-assert not re.search(r"\d+/\d+", render(output))
+    assert "main.c" in output and "helper.c" in output
 
-assert re.search(re.escape(RED_DOT) + r" [^\r\n]*helper\.c", output)
-lines = render(output).splitlines()
-label = next(index for index, line in enumerate(lines)
-             if line.startswith(f"{DOT} ") and line.endswith("helper.c"))
-assert lines[label + 1] == "sentinel failure", lines
+# Builder'Switches can disable indicators without a command-line switch.
+project = Path("tree/main.gpr")
+original_project = project.read_text()
+try:
+    project.write_text(original_project.replace(
+        '("-j1")', '("-j1", "--no-progress-bar")'))
+    status, output, _ = run_terminal(command, build_env)
+    assert status == 0, output
+    plain(output)
+    assert "main.c" in output and "helper.c" in output
+    status, output, _ = run_terminal(command + ["-q"], build_env)
+    assert status == 0 and output == ""
+finally:
+    project.write_text(original_project)
+
+# Quiet mode shows only the bar unless progress indicators are disabled.
+status, output, _ = run_terminal(command + ["-q"], build_env)
+assert status == 0 and progress_labels(output), output
+assert not any(frame in output for frame in FRAMES)
+assert "main.c" not in output and "helper.c" not in output
+assert render(output) == ""
+for options in (["-q", "--no-progress-bar"], ["--no-progress-bar", "-q"]):
+    status, output, _ = run_terminal(command + options, build_env)
+    assert status == 0 and output == ""
+
+# Redirected output stays plain, including in verbose mode.
+pipe = subprocess.run(command + ["-q"], env=build_env,
+                      capture_output=True, check=True)
+assert pipe.stdout == b""
+pipe = subprocess.run(command + ["-v"], env=build_env,
+                      capture_output=True, check=True)
+plain(pipe.stdout.decode())
+assert "slow-cc" in pipe.stdout.decode()
+
+# Verbose output has no indicators, independently of --no-progress-bar.
+for options in (["-v"], ["-v", "--no-progress-bar"]):
+    status, output, _ = run_terminal(command + options, build_env)
+    assert status == 0
+    plain(output)
+    assert not progress_labels(output)
+    assert "slow-cc" in output
+    assert "main.c" in output and "helper.c" in output
+
+for value in ("auto", "plain", "invalid"):
+    invalid = subprocess.run([GPRBUILD, f"--no-progress-bar={value}"], env=ENV,
+                             capture_output=True)
+    assert invalid.returncode != 0
+    assert b"unexpected parameter" in invalid.stderr
+
+# The replaced switch is no longer accepted.
+for value in ("auto", "plain"):
+    invalid = subprocess.run([GPRBUILD, f"--console={value}"], env=ENV,
+                             capture_output=True)
+    assert invalid.returncode != 0
+
+for options in ([], ["-v"]):
+    status, output, _ = run_terminal(command + options,
+                                     dict(build_env, FAIL_CC="1"))
+    assert status != 0
+    assert render(output).count("sentinel failure") == 1
+    assert not any(frame in render(output) for frame in FRAMES)
+    assert not re.search(r"\d+/\d+", render(output))
+    if options:
+        plain(output)
+    else:
+        assert re.search(re.escape(RED_DOT) + r" [^\r\n]*helper\.c", output)
+        lines = render(output).splitlines()
+        label = next(index for index, line in enumerate(lines)
+                     if line.startswith(f"{DOT} ") and line.endswith("helper.c"))
+        assert lines[label + 1] == "sentinel failure", lines
 
 print("OK")

@@ -29,6 +29,7 @@ package GPRbuild.Options is
 
    type Object is new GPRtools.Options.Base_Options with record
       No_Object_Check         : Boolean := False;
+      No_Progress_Bar         : Boolean := False;
       No_Split_Units          : Boolean := False;
 
       Build_If_Switch_Changes : Boolean := False;

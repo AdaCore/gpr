@@ -84,7 +84,8 @@ procedure GPRbuild.Main is
       use type GPR2.Reporter.User_Verbosity_Level;
       use type GPR2.Reporter.Verbosity_Level;
    begin
-      if Opt.Console_Reporter.User_Verbosity /= GPR2.Reporter.Verbose
+      if not Opt.No_Progress_Bar
+        and then Opt.Console_Reporter.User_Verbosity /= GPR2.Reporter.Verbose
         and then
           (Opt.Console_Reporter.User_Verbosity /= GPR2.Reporter.Unset
            or else Opt.Console_Reporter.Verbosity < GPR2.Reporter.Verbose)

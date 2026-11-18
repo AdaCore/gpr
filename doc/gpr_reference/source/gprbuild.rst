@@ -243,9 +243,15 @@ Output and diagnostics
 
 See :ref:`RM_Common_Options` for the ``-q``, ``-v``, ``-F``, ``-we``,
 ``-ws``, and ``-wn`` switches.
+See :ref:`RM_GPRbuild_Output` for their effect on terminal output.
 
 ``-d``
   Display per-action progress lines.
+
+.. index:: pair: switch; --no-progress-bar
+
+``--no-progress-bar``
+  Disable running action indicator and the progress bar.
 
 ``--no-warnings-replay`` / ``-n``
   Do not replay the warnings of actions that were skipped because they were
@@ -277,6 +283,34 @@ are forwarded to the Ada compiler:
 
 ``-g[``\ *opt*\ ``]``, ``-O[``\ *level*\ ``]``, ``-fno-inline``,
 ``-fstack-check``, ``-nostdinc``
+
+
+.. _RM_GPRbuild_Output:
+
+Controlling Output
+==================
+
+By default, GPRbuild uses a dynamic display when standard output is a
+compatible terminal. The display shows running-action indicators
+and an overall progress bar. Completed action lines and their diagnostics
+remain in the output.
+
+GPRbuild checks that the terminal supports cursor movement and provides usable
+dimensions. When standard output is redirected to a file or pipe, or the
+terminal is unsupported, GPRbuild uses ordinary text. On Unix, ``TERM`` must
+identify a supported terminal; ``TERM=dumb`` disables the dynamic display.
+
+``-q`` suppresses action labels and other informational messages, retaining
+warnings and errors. The progress bar remains available on a compatible
+terminal. Use ``-q --no-progress-bar`` for quiet output without
+progress indicators.
+
+``-v`` displays the executed commands and disables the dynamic display.
+At any verbosity, ``--no-progress-bar`` disables dynamic output without
+otherwise changing which messages are reported.
+
+Setting ``NO_COLOR`` to a nonempty value disables coloring in GPRbuild's
+indicators while retaining the dynamic display.
 
 
 .. index:: pair: GPRbuild; build execution, DAG, incremental build

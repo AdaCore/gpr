@@ -445,7 +445,7 @@ package body GPR2.Reporter.Terminal is
 
    overriding function Supports_Progress (Self : Object) return Boolean is
    begin
-      if Self.User_Verbosity in Quiet | Important_Only | Verbose
+      if Self.User_Verbosity in Quiet | Verbose
         or else (Self.User_Verbosity = Unset
                  and then (Self.Verbosity = Quiet
                            or else Self.Verbosity >= Verbose))

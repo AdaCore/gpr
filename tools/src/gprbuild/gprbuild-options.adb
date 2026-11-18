@@ -115,6 +115,10 @@ package body GPRbuild.Options is
                  Help => "Do not check object files"));
       Parser.Add_Argument
         (Build_Group,
+         Create (Name => "--no-progress-bar",
+                 Help => "Disable progress indicators"));
+      Parser.Add_Argument
+        (Build_Group,
          Create (Name           => "--no-sal-binding",
                  Help           => "Reuse binder files when linking SALs",
                  In_Switch_Attr => False));
@@ -515,6 +519,9 @@ package body GPRbuild.Options is
 
       elsif Arg = "--no-object-check" then
          Result.No_Object_Check := True;
+
+      elsif Arg = "--no-progress-bar" then
+         Result.No_Progress_Bar := True;
 
       elsif Arg = "--no-split-units" then
          Result.No_Split_Units := True;

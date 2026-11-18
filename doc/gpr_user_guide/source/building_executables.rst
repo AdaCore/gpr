@@ -193,7 +193,8 @@ Common GPRbuild options
 
 ``-q``
   Quiet output: suppress informational messages; show only warnings and
-  errors.
+  errors. A progress bar is still shown on compatible terminals unless
+  ``--no-progress-bar`` is used.
 
 ``-k``
   Keep going after a compilation error: compile as many sources as

@@ -107,7 +107,7 @@ Output and diagnostics
 ======================
 
 ``-q``
-  Quiet: display only errors.
+  Quiet: suppress informational messages.
 
 ``-v``
   Verbose: display full paths and all spawned-process options.
