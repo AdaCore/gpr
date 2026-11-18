@@ -53,6 +53,28 @@ package GPR2.Reporter is
 
    function User_Verbosity (Self : Object) return User_Verbosity_Level;
 
+   procedure Start_Activity
+     (Self : in out Object; Id : String; Text : String);
+   --  Announce an activity identified by Id. The default implementation
+   --  reports Text as an ordinary message. Interactive reporters may retain
+   --  it until Finish_Activity and animate it during Refresh_Activities.
+
+   procedure Finish_Activity (Self : in out Object; Id : String) is null;
+   --  Stop displaying the activity identified by Id, if it is active.
+
+   procedure Finish_Activities (Self : in out Object) is null;
+   --  Finish any remaining activities, including on exceptional exit.
+
+   function Has_Activities (Self : Object) return Boolean;
+   --  Whether periodic calls to Refresh_Activities are useful.
+
+   Refresh_Period : constant Duration := 0.1;
+   --  Interval between periodic activity refreshes.
+
+   procedure Refresh_Activities (Self : in out Object) is null;
+   --  Refresh interactive activity indicators. Calls are serialized with
+   --  reporting; reporters do not need to create a task for animation.
+
    --------------------------
    -- INTERNAL SUBPROGRAMS --
    --------------------------
@@ -68,6 +90,8 @@ package GPR2.Reporter is
    --  contains "\r\n" sequences is not altered.
 
 private
+
+   function Has_Activities (Self : Object) return Boolean is (False);
 
    function User_Verbosity (Self : Object) return User_Verbosity_Level is
      (Unset);

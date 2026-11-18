@@ -249,6 +249,8 @@ package body GPR2.Build.Actions_Scheduler is
               & "' is still running or pending. Cannot collect the job"
               & " before it finishes");
 
+         Tree_Db.Reporter.Finish_Activity (Action.UID.Serialize);
+
          if Length (Handler.Stdout) > 0 and then Action.Display_Output then
             Tree_Db.Reporter.Report
               (-Handler.Stdout,
@@ -391,8 +393,9 @@ package body GPR2.Build.Actions_Scheduler is
    procedure Display
      (Action : Action_Id'Class; Tree_Db : GPR2.Build.Tree_Db.Object_Access) is
    begin
-      Tree_Db.Reporter.Report
-        (Action.Image (With_View => False, Align_Class => True));
+      Tree_Db.Reporter.Start_Activity
+        (Action.Serialize,
+         Action.Image (With_View => False, Align_Class => True));
    end Display;
 
    --------------------------
@@ -1634,12 +1637,22 @@ package body GPR2.Build.Actions_Scheduler is
 
          exit when End_Of_Iteration and then Nb_Active_Actions = 0;
 
+         --  Refresh after a batch of starts or completions as well as idle
+         --  waits. The reporter limits the rate when jobs finish rapidly.
+
+         if Tree_Db.Reporter.Has_Activities then
+            Tree_Db.Reporter.Refresh_Activities;
+         end if;
+
          --  Bound the wait: a dead runner may never signal completion.
 
          select
             Collect_Signal.Wait;
          or
-            delay Runner_Check_Period;
+            delay (if Tree_Db.Reporter.Has_Activities
+                   then Duration'Min
+                     (Runner_Check_Period, GPR2.Reporter.Refresh_Period)
+                   else Runner_Check_Period);
 
             declare
                Slot : constant Natural := Dead_Runner_Slot;
@@ -1675,6 +1688,7 @@ package body GPR2.Build.Actions_Scheduler is
       end if;
 
       Stop_And_Free_Runners;
+      Tree_Db.Reporter.Finish_Activities;
 
    exception
       when others =>
@@ -1682,6 +1696,7 @@ package body GPR2.Build.Actions_Scheduler is
          --  Hooks dies with this frame.
 
          Stop_And_Free_Runners;
+         Tree_Db.Reporter.Finish_Activities;
 
          raise;
    end Internal_Execute;

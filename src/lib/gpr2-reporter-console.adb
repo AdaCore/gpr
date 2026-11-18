@@ -38,7 +38,8 @@ package body GPR2.Reporter.Console is
         (Message.Format (Self.Full_Path, Self.Level_Fmt),
          To_Stderr => Message.Level in Any_Error | Warning
            or else Message.To_Stderr,
-         Binary    => Binary);
+         Binary    => Binary,
+         Flush     => Object'Class (Self).Has_Activities);
    end Internal_Report;
 
    -----------------------
