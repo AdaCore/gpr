@@ -45,6 +45,11 @@ package GPR2.Reporter.Terminal is
    overriding procedure Start_Activity
      (Self : in out Object; Id : String; Text : String);
 
+   overriding function Supports_Progress (Self : Object) return Boolean;
+
+   overriding procedure Update_Progress
+     (Self : in out Object; Completed, Total : Natural);
+
 private
 
    type Activity is record
@@ -62,6 +67,9 @@ private
       Running : Activity_Vectors.Vector;
       Visible : Row_Vectors.Vector;
       Completed : Ada.Strings.Unbounded.Unbounded_String;
+      Progress_Completed : Natural := 0;
+      Progress_Total     : Natural := 0;
+      Progress_Visible_After : Ada.Real_Time.Time := Ada.Real_Time.Time_Last;
    end record;
 
    type Activity_State_Access is access Activity_State;

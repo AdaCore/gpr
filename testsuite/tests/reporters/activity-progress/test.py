@@ -207,6 +207,70 @@ assert status == 0 and error == b"diagnostic\n"
 plain(output)
 assert render(output) == expected
 
+# Progress stays below the actions, follows a growing graph, and disappears.
+def progress_labels(output):
+    return re.findall(
+        r"\r([^\x1b\r\n]*\d+/\d+|\d+%)\x1b\[K", output)
+
+
+status, progress_output, _ = run_terminal(["./test", "progress-once"])
+assert status == 0
+labels = progress_labels(progress_output)
+for counts in ("0/10", "1/10", "1/20", "10/20", "20/20"):
+    assert any(label.endswith(counts) for label in labels), progress_output
+first_frame = render(progress_output.split("0/10", 1)[0] + "0/10").splitlines()
+assert len(first_frame) == 3 and first_frame[-1].endswith("0/10")
+assert next(label for label in labels if label.endswith("1/20")) == (
+    "[█▌" + " " * 28 + "] 1/20")
+assert next(label for label in labels if label.endswith("20/20")) == (
+    "[" + "█" * 30 + "] 20/20")
+assert "%" not in progress_output
+assert render(progress_output) == f"{DOT} first action\ndiagnostic\n{DOT} second action"
+
+# The ASCII fallback has a leading arrow and becomes solid at completion.
+status, output, _ = run_terminal(["./test", "progress-once"],
+                                 dict(ENV, LC_ALL="C"))
+assert status == 0 and output.isascii()
+labels = progress_labels(output)
+assert "[>" + " " * 29 + "] 1/20" in labels
+assert "[" + "=" * 30 + "] 20/20" in labels
+
+# The initial delay survives updates and diagnostics; refreshes are throttled.
+status, output, _ = run_terminal(["./test", "progress-delay"])
+assert status == 0
+assert not progress_labels(output.split("before delay", 1)[0])
+assert [label.rsplit(" ", 1)[-1] for label in progress_labels(output)] == (
+    ["2/10", "9/10"]), output
+assert render(output) == "before delay\nbefore refresh"
+
+# Once only the progress row remains, unchanged refreshes write no bytes.
+status, output, _ = run_terminal(["./test", "progress-idle"])
+assert status == 0 and output == progress_output
+
+# The footer shrinks to counts when the bar no longer fits.
+for size in ((6, 20), (4, 8)):
+    status, output, _ = run_terminal(["./test", "progress-once"], size=size)
+    assert status == 0
+    labels = progress_labels(output)
+    assert labels and all(len(label) < size[1] for label in labels), output
+    assert labels[-1].endswith("20/20")
+    assert render(output) == f"{DOT} first action\ndiagnostic\n{DOT} second action"
+status, output, _ = run_terminal(["./test", "progress-once"], resize=(6, 20))
+assert status == 0 and len(progress_labels(output)[-1]) < 20
+assert render(output) == f"{DOT} first action\ndiagnostic\n{DOT} second action"
+
+# Empty graphs have no indicator, and large counters do not overflow.
+status, output, _ = run_terminal(["./test", "progress-empty"])
+assert status == 0 and output == ""
+status, output, _ = run_terminal(["./test", "progress-large"])
+assert status == 0 and "█" in progress_labels(output)[-1]
+assert render(output) == ""
+pipe = subprocess.run(["./test", "progress-once"], env=ENV,
+                      capture_output=True, check=True)
+plain(pipe.stdout.decode())
+assert pipe.stdout.decode() == "first action\nsecond action\n"
+assert pipe.stderr == b"diagnostic\n"
+
 # Only the visible rows are cached; idle ticks update their prefixes.
 erase = "\x1b[J"
 for locale, frame in (("C.UTF-8", FRAMES[4]), ("C", "|")):
@@ -387,6 +451,18 @@ assert "main.c" in screen and "helper.c" in screen
 assert re.search(rf"^{DOT} \[.*main\.c", screen, re.M)
 assert re.search(rf"^{DOT} \[.*helper\.c", screen, re.M)
 assert not any(frame in render(output) for frame in FRAMES)
+assert progress_labels(output), output
+assert not re.search(r"\d+/\d+", render(output))
+
+# -d retains its textual progress for pipes, and uses the footer on a tty.
+text_progress = subprocess.run(command + ["-d"], env=build_env,
+                               capture_output=True, check=True).stdout.decode()
+plain(text_progress)
+assert re.search(r"completed \d+ out of \d+", text_progress), text_progress
+status, output, _ = run_terminal(command + ["-d"], build_env)
+assert status == 0 and progress_labels(output)
+assert " out of " not in output
+
 # A real compiler warning colors only the action that emitted it.
 helper = Path("tree/helper.c")
 original_helper = helper.read_text()
@@ -464,6 +540,7 @@ status, output, _ = run_terminal(command, dict(build_env, FAIL_CC="1"))
 assert status != 0
 assert render(output).count("sentinel failure") == 1
 assert not any(frame in render(output) for frame in FRAMES)
+assert not re.search(r"\d+/\d+", render(output))
 
 assert re.search(re.escape(RED_DOT) + r" [^\r\n]*helper\.c", output)
 lines = render(output).splitlines()

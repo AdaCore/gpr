@@ -845,6 +845,10 @@ package body GPR2.Build.Actions_Scheduler is
       --  Map reserved compilation directories to their owning slots.
       --  Only the main task accesses it.
 
+      Progress_Supported : constant Boolean :=
+        Tree_Db.Reporter.Supports_Progress;
+      Previous_Total : Natural := 0;
+
       type Slot_Entry is record
          Is_Free         : Boolean := True;
          Compilation_Dir : Path_Name.Object;
@@ -924,7 +928,8 @@ package body GPR2.Build.Actions_Scheduler is
       --  directory in the script to avoid unnecessary "cd" commands.
 
       procedure Report_Progress
-        (Self : in out Object'Class; Total_Number_Of_Nodes : Natural);
+        (Self : in out Object'Class; Total_Number_Of_Nodes : Natural;
+         Report_Text : Boolean := True);
       --  Report progress of the execution based on the number of executed
       --  actions and the total number of actions to execute.
 
@@ -1092,10 +1097,7 @@ package body GPR2.Build.Actions_Scheduler is
                   Make_JS.Release_Token;
                end if;
 
-               --  Report the progress if requested
-               if Options.Show_Progress then
-                  Report_Progress (Self, Natural (Context.Nodes.Length));
-               end if;
+               Report_Progress (Self, Natural (Context.Nodes.Length));
 
                if Job_Status = Abort_Execution then
                   if Handler.Status
@@ -1252,16 +1254,28 @@ package body GPR2.Build.Actions_Scheduler is
          end if;
       end Release_Slot;
 
-      --------------------
-      -- Report_Process --
-      --------------------
+      ---------------------
+      -- Report_Progress --
+      ---------------------
 
       procedure Report_Progress
-        (Self : in out Object'Class; Total_Number_Of_Nodes : Natural) is
+        (Self : in out Object'Class; Total_Number_Of_Nodes : Natural;
+         Report_Text : Boolean := True)
+      is
       begin
-         if Nb_Executed /= Self.Previous_Progress then
-            Self.Previous_Progress := Nb_Executed;
+         if Nb_Executed = Self.Previous_Progress
+           and then (not Progress_Supported
+                     or else Total_Number_Of_Nodes = Previous_Total)
+         then
+            return;
+         end if;
 
+         if Progress_Supported then
+            Self.Tree_Db.Reporter.Update_Progress
+              (Nb_Executed, Total_Number_Of_Nodes);
+         elsif Report_Text and then Options.Show_Progress
+           and then Total_Number_Of_Nodes > 0
+         then
             declare
                Percent : constant String :=
                  Natural'Image ((Nb_Executed * 100) / Total_Number_Of_Nodes);
@@ -1276,7 +1290,12 @@ package body GPR2.Build.Actions_Scheduler is
                   & "%)...",
                   Level => GPR2.Message.Important);
             end;
+         else
+            return;
          end if;
+
+         Self.Previous_Progress := Nb_Executed;
+         Previous_Total := Total_Number_Of_Nodes;
       end Report_Progress;
 
       ------------------
@@ -1399,6 +1418,7 @@ package body GPR2.Build.Actions_Scheduler is
 
    begin
       Self.Tree_Db := Tree_Db;
+      Self.Previous_Progress := 0;
 
       if Options.Script_File.Is_Defined then
          Initialize_Script_FD (Script_FD);
@@ -1539,10 +1559,7 @@ package body GPR2.Build.Actions_Scheduler is
 
                      Status := Running;
 
-                     if Options.Show_Progress then
-                        --  Update progress report if requested
-                        Report_Progress (Self, Natural (Context.Nodes.Length));
-                     end if;
+                     Report_Progress (Self, Natural (Context.Nodes.Length));
                   else
                      if Make_JS.Is_Available then
                         Make_JS.Release_Token;
@@ -1663,6 +1680,11 @@ package body GPR2.Build.Actions_Scheduler is
             --  Reset status for the next node
             Status := Unknown;
          end loop Next_Node_Loop;
+
+         --  Include skipped actions and any nodes added during collection.
+
+         Report_Progress
+           (Self, Natural (Context.Nodes.Length), Report_Text => False);
 
          --  If End_Of_Iteration is True, wait for active actions to finish
          --  before exiting.

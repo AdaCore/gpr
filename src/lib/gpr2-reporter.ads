@@ -95,6 +95,14 @@ package GPR2.Reporter is
    --  Refresh interactive activity indicators. Calls are serialized with
    --  reporting; reporters do not need to create a task for animation.
 
+   function Supports_Progress (Self : Object) return Boolean;
+   --  Whether the reporter can display progress with its current settings.
+
+   procedure Update_Progress
+     (Self : in out Object; Completed, Total : Natural) is null;
+   --  Update processed action counts, including skipped actions. Total may
+   --  grow as new actions are discovered. Call when Supports_Progress is True.
+
    --------------------------
    -- INTERNAL SUBPROGRAMS --
    --------------------------
@@ -112,6 +120,8 @@ package GPR2.Reporter is
 private
 
    function Has_Activities (Self : Object) return Boolean is (False);
+
+   function Supports_Progress (Self : Object) return Boolean is (False);
 
    function User_Verbosity (Self : Object) return User_Verbosity_Level is
      (Unset);

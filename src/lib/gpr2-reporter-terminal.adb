@@ -11,7 +11,12 @@ with GPR2.Terminal;
 
 package body GPR2.Reporter.Terminal is
 
+   use type Ada.Real_Time.Time;
+
    package TTY renames GPR2.Terminal;
+
+   Initial_Delay : constant Ada.Real_Time.Time_Span :=
+     Ada.Real_Time.Milliseconds (500);
 
    procedure Clear_Activities
      (Self : in out Object; Output : in out TTY.Frame);
@@ -26,6 +31,10 @@ package body GPR2.Reporter.Terminal is
 
    procedure Free_Activities is new Ada.Unchecked_Deallocation
      (Activity_State, Activity_State_Access);
+
+   function Number (Value : Natural) return String;
+
+   function Progress_Bar (Self : Object; Width : Natural) return String;
 
    function Spinner (Self : Object) return String;
 
@@ -95,7 +104,13 @@ package body GPR2.Reporter.Terminal is
       Count : constant Natural :=
         (if Self.Activities = null then 0
          else Natural (Self.Activities.Running.Length));
-      Rows, Previous_Rows : Natural;
+      Progress : constant Boolean :=
+        Self.Activities /= null
+          and then Self.Activities.Progress_Total > 0
+          and then Ada.Real_Time.Clock >=
+            Self.Activities.Progress_Visible_After;
+      Activity_Rows, Rows, Previous_Rows : Natural;
+      Changed : Boolean := False;
       Output : TTY.Frame := Create_Frame (Self);
    begin
       if Self.Activities = null then
@@ -108,7 +123,9 @@ package body GPR2.Reporter.Terminal is
          return;
       end if;
 
-      Rows := Natural'Min (Count, Height - 2);
+      Activity_Rows := Natural'Min
+        (Count, Height - 2 - (if Progress then 1 else 0));
+      Rows := Activity_Rows + (if Progress then 1 else 0);
       Previous_Rows := Natural (Self.Activities.Visible.Length);
 
       if Length (Self.Activities.Completed) > 0
@@ -121,18 +138,28 @@ package body GPR2.Reporter.Terminal is
          Self.Activities.Completed := Null_Unbounded_String;
          Output.Reset_Origin;
          Previous_Rows := 0;
+         Changed := True;
       end if;
 
       for Row in 1 .. Rows loop
          declare
+            Progress_Row : constant Boolean := Progress and then Row = Rows;
             Text : constant String :=
-              To_String (Self.Activities.Running (Row).Text);
+              (if Progress_Row then Progress_Bar (Self, Width - 1)
+               else To_String (Self.Activities.Running (Row).Text));
          begin
             if Row > Previous_Rows
               or else Self.Activities.Visible (Row) /= Text
             then
-               Output.Move_To (Row - 1, Column => 2);
-               Output.Append_Clipped (Text, Last_Column => Width - 2);
+               Output.Move_To
+                 (Row - 1, Column => (if Progress_Row then 0 else 2));
+               if Progress_Row then
+                  Output.Append (Text);
+                  Output.Clear_Line;
+               else
+                  Output.Append_Clipped (Text, Last_Column => Width - 2);
+               end if;
+               Changed := True;
                if Row > Previous_Rows then
                   Self.Activities.Visible.Append (To_Unbounded_String (Text));
                else
@@ -141,25 +168,30 @@ package body GPR2.Reporter.Terminal is
                end if;
             end if;
 
-            Output.Move_To (Row - 1);
-            Output.Append (Spinner (Self) & " ");
+            if not Progress_Row then
+               Output.Move_To (Row - 1);
+               Output.Append (Spinner (Self) & " ");
+               Changed := True;
+            end if;
             if Row > Previous_Rows then
                Output.New_Line;
             end if;
          end;
       end loop;
 
-      Output.Move_To (Rows);
       if Previous_Rows > Rows then
+         Output.Move_To (Rows);
          Output.Clear_Screen;
          Self.Activities.Visible.Delete_Last
            (Ada.Containers.Count_Type (Previous_Rows - Rows));
+      elsif Changed then
+         Output.Move_To (Rows);
       end if;
 
       Self.Drawn_Width := Width;
       Self.Drawn_Height := Height;
       Output.Flush;
-      if Count = 0 then
+      if Count = 0 and then Self.Activities.Progress_Total = 0 then
          Free_Activities (Self.Activities);
       end if;
    end Draw_Activities;
@@ -247,7 +279,9 @@ package body GPR2.Reporter.Terminal is
       if Self.Activities /= null then
          Output.Append (To_String (Self.Activities.Completed));
          Self.Activities.Completed := Null_Unbounded_String;
-         if Self.Activities.Running.Is_Empty then
+         if Self.Activities.Running.Is_Empty
+           and then Self.Activities.Progress_Total = 0
+         then
             Free_Activities (Self.Activities);
          end if;
       end if;
@@ -255,6 +289,66 @@ package body GPR2.Reporter.Terminal is
 
       Console.Internal_Report (Console.Object (Self), Message, Binary);
    end Internal_Report;
+
+   ------------
+   -- Number --
+   ------------
+
+   function Number (Value : Natural) return String is
+      Result : constant String := Natural'Image (Value);
+   begin
+      return Result (Result'First + 1 .. Result'Last);
+   end Number;
+
+   ------------------
+   -- Progress_Bar --
+   ------------------
+
+   function Progress_Bar (Self : Object; Width : Natural) return String is
+      Completed : constant Long_Long_Integer :=
+        Long_Long_Integer (Self.Activities.Progress_Completed);
+      Total : constant Long_Long_Integer :=
+        Long_Long_Integer (Self.Activities.Progress_Total);
+      Percent : constant String := Number (Natural (Completed * 100 / Total));
+      Counts : constant String := Number (Natural (Completed)) & "/"
+        & Number (Natural (Total));
+   begin
+      if Width < Counts'Length + 6 then
+         return (if Width >= Counts'Length then Counts else Percent & "%");
+      end if;
+
+      declare
+         Cells : constant Natural :=
+           Natural'Min (30, Width - Counts'Length - 3);
+         Eighths : constant Natural :=
+           Natural (Completed * Long_Long_Integer (Cells) * 8 / Total);
+         Filled : constant Natural :=
+           Eighths / 8;
+         Fraction : constant Natural := Eighths mod 8;
+         Result : Unbounded_String := To_Unbounded_String ("[");
+      begin
+         for Cell in 1 .. Cells loop
+            if Self.Use_UTF8
+              and then (Cell <= Filled
+                        or else (Cell = Filled + 1 and then Fraction > 0))
+            then
+               --  U+258F through U+2588 fill one to eight eighths of a cell.
+
+               Append
+                 (Result, Character'Val (16#E2#) & Character'Val (16#96#)
+                  & Character'Val
+                    (16#90# - (if Cell <= Filled then 8 else Fraction)));
+            elsif Cell <= Filled then
+               Append (Result,
+                       (if Cell = Filled and then Completed < Total
+                        then '>' else '='));
+            else
+               Append (Result, ' ');
+            end if;
+         end loop;
+         return To_String (Result) & "] " & Counts;
+      end;
+   end Progress_Bar;
 
    ------------------------
    -- Refresh_Activities --
@@ -344,5 +438,49 @@ package body GPR2.Reporter.Terminal is
         (Activity'(Id   => To_Unbounded_String (Id),
                    Text => To_Unbounded_String (Text)));
    end Start_Activity;
+
+   -----------------------
+   -- Supports_Progress --
+   -----------------------
+
+   overriding function Supports_Progress (Self : Object) return Boolean is
+   begin
+      if Self.User_Verbosity in Quiet | Important_Only | Verbose
+        or else (Self.User_Verbosity = Unset
+                 and then (Self.Verbosity = Quiet
+                           or else Self.Verbosity >= Verbose))
+      then
+         return False;
+      end if;
+
+      return True;
+   end Supports_Progress;
+
+   ---------------------
+   -- Update_Progress --
+   ---------------------
+
+   overriding procedure Update_Progress
+     (Self : in out Object; Completed, Total : Natural)
+   is
+   begin
+      if Total = 0 then
+         if Self.Activities /= null then
+            Self.Activities.Progress_Total := 0;
+         end if;
+         return;
+      end if;
+
+      if Self.Activities = null then
+         Self.Activities := new Activity_State;
+      end if;
+
+      if Self.Activities.Progress_Total = 0 then
+         Self.Activities.Progress_Visible_After :=
+           Ada.Real_Time.Clock + Initial_Delay;
+      end if;
+      Self.Activities.Progress_Completed := Natural'Min (Completed, Total);
+      Self.Activities.Progress_Total := Total;
+   end Update_Progress;
 
 end GPR2.Reporter.Terminal;

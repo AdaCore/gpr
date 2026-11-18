@@ -11,6 +11,7 @@ with GPR2.Build.Actions_Scheduler;
 with GPR2.Build.Jobserver;
 with GPR2.Options;
 with GPR2.Project.Tree;
+with Progress_Reporter;
 
 use GPR2;
 use GPR2.Project.Tree;
@@ -27,12 +28,14 @@ function Test return Integer is
    Make_JS   : GPR2.Build.Jobserver.Object;
    --  Never connected: this test does not run under make
    Status    : GPR2.Build.Actions_Scheduler.Execution_Status;
+   Reporter  : Progress_Reporter.Object;
 begin
    Opts.Add_Switch (GPR2.Options.P, "tree/main.gpr");
    Exec_Opts.Jobs := 1;
 
    if not Tree.Load
-     (Opts, With_Runtime => False, Create_Missing_Dirs => Create_Always)
+     (Opts, With_Runtime => False, Create_Missing_Dirs => Create_Always,
+      Reporter => Reporter)
    then
       Ada.Text_IO.Put_Line ("Failed to load the tree");
       return 1;
@@ -54,6 +57,11 @@ begin
 
    if Status /= GPR2.Build.Actions_Scheduler.Success then
       Ada.Text_IO.Put_Line ("Scheduler failed");
+      return 1;
+   end if;
+
+   if not Progress_Reporter.Completed_Dynamic_Graph then
+      Ada.Text_IO.Put_Line ("Progress did not include the added action");
       return 1;
    end if;
 
