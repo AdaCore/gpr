@@ -53,6 +53,23 @@ package GPR2.Reporter is
 
    function User_Verbosity (Self : Object) return User_Verbosity_Level;
 
+   -----------------------------
+   -- Activities and progress --
+   -----------------------------
+
+   --  The below subprograms are there to support dynamic output for reporters.
+   --  By default such dynamic output is disabled. The supported dynamic
+   --  features are:
+   --  * Activities: those are actions that are currently running. Start/Finish
+   --  are called when the corresponding action starts/stops, the action id
+   --  is given as Id parameter, while Refresh Activities is called regularly
+   --  (every Refresh_Period) and allows updating the visual output of those
+   --  active actions.
+   --  * Progress: allows displaying a progress bar, with Completed/Total
+   --  being the number of actions completed compared to the total number os
+   --  scheduled actions at the moment of the call. Note that this total number
+   --  may increase during the execution process.
+
    procedure Start_Activity
      (Self : in out Object; Id : String; Text : String);
    --  Announce an activity identified by Id. The default implementation

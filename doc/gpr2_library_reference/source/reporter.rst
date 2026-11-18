@@ -26,12 +26,13 @@ Both streams are forwarded automatically during ``Tree.Load``,
 Built-in reporters
 ==================
 
-Two concrete reporters are provided out of the box.
+Three concrete reporters are provided out of the box.
 
 ``GPR2.Reporter.Console``
    Writes messages to standard output (``End_User`` messages) or standard
    error (warnings and errors). This is the default reporter used by
-   ``Tree.Load`` when no explicit reporter is provided.
+   ``Tree.Load`` when no explicit reporter is provided. Activities are printed
+   as ordinary messages, including when output goes to a terminal.
 
    .. code-block:: ada
 
@@ -59,6 +60,18 @@ Two concrete reporters are provided out of the box.
    ``Level_Report_Format``
      ``None``, ``Short``, or ``Long`` (default); controls the level
      prefix in formatted diagnostic output.
+
+``GPR2.Reporter.Terminal``
+   Extends the console reporter with terminal capabilities to improve feedback
+   for running processes. ``Create`` accepts the same parameters as
+   ``Console.Create``.
+
+   .. code-block:: ada
+
+      with GPR2.Reporter.Terminal;
+
+      Reporter : GPR2.Reporter.Terminal.Object :=
+                   GPR2.Reporter.Terminal.Create;
 
 ``GPR2.Reporter.Log``
    Stores messages in an internal ``GPR2.Log.Object`` instead of printing

@@ -1,0 +1,368 @@
+import errno
+import fcntl
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import shutil
+import struct
+import subprocess
+import sys
+import termios
+import time
+import unicodedata
+
+from testsuite_support.builder_and_runner import BuilderAndRunner
+from testsuite_support.tools import GPRBUILD
+
+
+FRAMES = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f"
+DOT = "\u25cf"
+ENV = dict(os.environ, TERM="xterm-256color", LC_ALL="C.UTF-8")
+
+
+def run_terminal(command, env=ENV, separate_error=False, size=(24, 80),
+                 redirected_input=False, resize=None):
+    """Capture a real terminal, with a deadline and optional stderr pipe."""
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
+    chunks = []
+    error = subprocess.PIPE if separate_error else slave
+    try:
+        with subprocess.Popen(
+            command, stdin=subprocess.DEVNULL if redirected_input else slave,
+            stdout=slave, stderr=error, env=env
+        ) as process:
+            os.close(slave)
+            slave = None
+            deadline = time.monotonic() + 30
+            while True:
+                if time.monotonic() > deadline:
+                    process.kill()
+                    raise AssertionError("terminal process timed out")
+                if not select.select([master], [], [], 0.1)[0]:
+                    continue
+                try:
+                    data = os.read(master, 65536)
+                except OSError as exc:
+                    if exc.errno != errno.EIO:
+                        raise
+                    break
+                if not data:
+                    break
+                chunks.append(data)
+                if resize is not None and b"second action" in b"".join(chunks):
+                    fcntl.ioctl(master, termios.TIOCSWINSZ,
+                                struct.pack("HHHH", *resize, 0, 0))
+                    resize = None
+            process.wait(timeout=5)
+            stderr = process.stderr.read() if separate_error else b""
+            return process.returncode, b"".join(chunks).decode("utf-8"), stderr
+    finally:
+        os.close(master)
+        if slave is not None:
+            os.close(slave)
+
+
+def render(text, width=80):
+    """Apply cursor, erase and wrapping modes using terminal cell positions."""
+    rows = [[]]
+    row = column = 0
+    wrapping = True
+
+    def erase_line():
+        del rows[row][column:]
+
+    for token in re.findall(r"\x1b\[[?0-9;]*[A-Za-z]|[^\x1b]", text):
+        movement = re.fullmatch(r"\x1b\[([0-9]+)([ABC])", token)
+        if movement:
+            count = int(movement[1])
+            if movement[2] == "A":
+                row -= count
+            elif movement[2] == "B":
+                row += count
+                while row >= len(rows):
+                    rows.append([])
+            else:
+                column += count
+            assert row >= 0, "redraw moved above its own block"
+        elif token == "\x1b[2K":
+            rows[row] = []
+        elif token == "\x1b[K":
+            erase_line()
+        elif token == "\x1b[J":
+            erase_line()
+            del rows[row + 1:]
+        elif token == "\x1b[?7l":
+            wrapping = False
+        elif token == "\x1b[?7h":
+            wrapping = True
+        elif re.fullmatch(r"\x1b\[[0-9;]*m", token):
+            pass
+        elif token.startswith("\x1b"):
+            raise AssertionError(f"unexpected escape sequence {token!r}")
+        elif token == "\b":
+            column = max(0, column - 1)
+        elif token == "\r":
+            column = 0
+        elif token == "\n":
+            row += 1
+            column = 0
+            if row == len(rows):
+                rows.append([])
+        else:
+            cells = rows[row]
+            if unicodedata.combining(token):
+                previous = min(column, len(cells)) - 1
+                while previous >= 0 and cells[previous] == "":
+                    previous -= 1
+                if previous >= 0:
+                    cells[previous] += token
+                continue
+            size = 2 if unicodedata.east_asian_width(token) in "WF" else 1
+            if not wrapping:
+                column = min(column, max(0, width - size))
+            cells.extend(" " for _ in range(column + size - len(cells)))
+            if cells[column] == "" and column:
+                cells[column - 1] = " "
+            if column + size < len(cells) and cells[column + size] == "":
+                cells[column + size] = " "
+            cells[column] = token
+            if size == 2:
+                cells[column + 1] = ""
+            column += size
+    assert wrapping, "terminal wrapping was not restored"
+    return "\n".join("".join(line).rstrip() for line in rows).strip("\n")
+
+
+def plain(text):
+    assert "\x1b" not in text, repr(text)
+    assert DOT not in text, repr(text)
+    assert not any(frame in text for frame in FRAMES), repr(text)
+
+
+bnr = BuilderAndRunner()
+bnr.build("test.gpr", args=["-p", "-q"])
+expected = "first action\nsecond action\nunfinished action"
+completed = "\n".join(f"{DOT} {line}" for line in expected.splitlines())
+
+# The same reporting calls preserve ordinary output for files and pipes.
+pipe = subprocess.run(["./test"], env=ENV, capture_output=True, check=True)
+plain(pipe.stdout.decode())
+assert pipe.stdout.decode().strip() == expected
+assert pipe.stderr == b"diagnostic\n"
+with open("captured.out", "wb") as output:
+    subprocess.run(["./test"], env=ENV, stdout=output,
+                   stderr=subprocess.PIPE, check=True)
+assert Path("captured.out").read_bytes() == pipe.stdout
+
+# A terminal retains each completed line and diagnostic exactly once.
+status, output, _ = run_terminal(["./test"])
+assert status == 0
+assert len(set(output) & set(FRAMES)) >= 2, repr(output)
+assert render(output) == (
+    f"diagnostic\n{completed}"
+), repr(output)
+status, output, error = run_terminal(["./test"], separate_error=True)
+assert status == 0 and error == b"diagnostic\n"
+assert render(output) == completed
+plain(error.decode())
+
+# The plain Console reporter never animates, including on a compatible tty.
+status, output, _ = run_terminal(["./test", "plain"])
+assert status == 0
+plain(output)
+assert render(output) == (
+    "first action\nsecond action\ndiagnostic\nunfinished action"
+)
+status, output, error = run_terminal(["./test", "plain"], separate_error=True)
+assert status == 0 and error == b"diagnostic\n"
+plain(output)
+assert render(output) == expected
+
+# Only the visible rows are cached; idle ticks update their prefixes.
+erase = "\x1b[J"
+for locale, frame in (("C.UTF-8", FRAMES[4]), ("C", "|")):
+    status, output, _ = run_terminal(["./test", "refresh"],
+                                     dict(ENV, LC_ALL=locale))
+    assert status == 0
+    assert output.count(erase) == 1, repr(output)
+    assert output.count("first action") == 2, repr(output)
+    assert output.count("second action") == 2, repr(output)
+    active = output.rsplit(erase, 1)[0]
+    assert render(active) == (
+        f"{frame} first action\n{frame} second action")
+    dot = DOT if locale == "C.UTF-8" else "*"
+    assert render(output) == f"{dot} first action\n{dot} second action"
+
+# Complete Unicode and ASCII cycles wrap without skipping frames.
+for locale, sequence in (("C.UTF-8", FRAMES[1:] + FRAMES[:1]),
+                         ("C", "/-\\|")):
+    status, output, _ = run_terminal(
+        ["./test", "cycle"], dict(ENV, LC_ALL=locale))
+    assert status == 0
+    active = output.rsplit(erase, 1)[0]
+    frames = "".join(re.findall(r"\r(.) ", active))
+    assert frames == sequence * (20 // len(sequence)), repr(frames)
+    dot = DOT if locale == "C.UTF-8" else "*"
+    assert render(output) == f"{dot} first action"
+
+# Unicode labels also stay untouched when their spinner changes.
+label = "second action 字 e\u0301"
+status, output, _ = run_terminal(["./test", "refresh", label])
+assert status == 0 and output.count(erase) == 1
+assert output.count("first action") == 2
+assert output.count(label) == 2
+active = output.rsplit(erase, 1)[0]
+assert render(active) == (
+    f"{FRAMES[4]} first action\n{FRAMES[4]} {label}")
+assert render(output) == f"{DOT} first action\n{DOT} {label}"
+
+# Labels are clipped by the terminal, and resizing rebuilds the layout.
+label = "second action with a much longer label"
+for resized in (False, True):
+    status, output, _ = run_terminal(
+        ["./test", "refresh", label], size=(24, 80) if resized else (6, 20),
+        resize=(6, 20) if resized else None)
+    assert status == 0
+    assert output.count(erase) == (2 if resized else 1), repr(output)
+    active = output.rsplit(erase, 1)[0]
+    assert render(active, width=20) == (
+        f"{FRAMES[4]} first action\n{FRAMES[4]} {label[:16]}")
+    assert render(output) == f"{DOT} first action\n{DOT} {label}"
+
+# Unicode cell widths and control filtering are independent of UTF-8 bytes.
+for label, visible in (
+        ("é" * 30, "é" * 16),
+        ("e\u0301" * 30, "e\u0301" * 16),
+        ("界" * 30, "界" * 8),
+        ("a" * 13 + "界tail", "a" * 13 + "界t"),
+        ("a" * 14 + "界tail", "a" * 14 + "界"),
+        ("a" * 15 + "界tail", "a" * 15),
+        ("a\tb\rc\nd\x1b[31m", "a?b?c?d?[31m")):
+    status, output, _ = run_terminal(
+        ["./test", "refresh", label], size=(6, 20))
+    assert status == 0
+    active = output.rsplit(erase, 1)[0]
+    # Each full label is sent once; spinner refreshes only touch their cells.
+    assert active.count(label if "\x1b" not in label
+                        else visible) == 1
+    assert active.count("\x1b[?7l") == active.count("\x1b[?7h") == 2
+    assert render(active, width=20) == (
+        f"{FRAMES[4]} first action\n{FRAMES[4]} {visible}"), repr(active)
+
+# Adding a visible row preserves existing labels without clearing the block.
+status, output, _ = run_terminal(["./test", "grow"])
+assert status == 0 and output.count(erase) == 1
+assert output.count("first action") == 2
+assert output.count("second action") == 2
+assert render(output) == f"{DOT} first action\n{DOT} second action"
+
+# Off-screen starts leave all visible action labels untouched.
+status, output, _ = run_terminal(["./test", "hidden"], size=(6, 80))
+assert status == 0 and output.count(erase) == 1
+assert output.count("long activity 1 suffix") == 2
+assert output.count("long activity 4 suffix") == 2
+assert output.count("long activity 5 suffix") == 1
+assert "more running actions" not in output
+active = output.rsplit(erase, 1)[0]
+assert len(render(active).splitlines()) == 4
+assert render(output) == "\n".join(
+    f"{DOT} long activity {index} suffix" for index in range(1, 21))
+
+# A burst is rendered once; completed lines are flushed together at cleanup.
+status, output, _ = run_terminal(["./test", "burst"], size=(6, 80))
+assert status == 0 and output.count(erase) == 1
+assert output.count("long activity 1 suffix") == 2
+assert output.count("long activity 4 suffix") == 2
+assert "more running actions" not in output
+assert render(output) == "\n".join(
+    f"{DOT} long activity {index} suffix" for index in range(1, 41))
+
+# Frequent scheduler notifications cannot trigger an animation per event.
+started = time.monotonic()
+status, output, _ = run_terminal(["./test", "throttle"])
+elapsed = time.monotonic() - started
+assert status == 0
+frames = sum(output.count(frame) for frame in FRAMES)
+assert 1 <= frames <= 1 + int(elapsed * 10)
+assert render(output) == f"{DOT} first action"
+
+# Refresh can flush the last completion, and diagnostics flush pending lines.
+status, output, _ = run_terminal(["./test", "complete"])
+assert status == 0
+assert render(output) == f"{DOT} first action\n{DOT} second action\ndiagnostic"
+status, output, error = run_terminal(["./test", "complete"], separate_error=True)
+assert status == 0 and error == b"diagnostic\n"
+assert render(output) == f"{DOT} first action\n{DOT} second action"
+
+# Ada.Text_IO redirection also disables terminal writes, even when fd 1 is a tty.
+status, output, _ = run_terminal(["./test", "redirect"])
+assert status == 0
+plain(output)
+assert Path("redirected.out").read_text().strip() == expected
+# A tty too small for the activity layout selects the plain reporter.
+for size in ((3, 7), (0, 0)):
+    status, output, _ = run_terminal(["./test"], size=size)
+    assert status == 0
+    plain(output)
+    assert render(output) == (
+        "first action\nsecond action\ndiagnostic\nunfinished action")
+for term in ("dumb", "", "vt52"):
+    status, output, _ = run_terminal(["./test"], dict(ENV, TERM=term))
+    assert status == 0
+    plain(output)
+status, output, _ = run_terminal(["./test"], redirected_input=True)
+assert status == 0 and "\x1b" in output
+assert render(output).count("diagnostic") == 1
+status, output, _ = run_terminal(["./test"], dict(ENV, LC_ALL="C"))
+assert status == 0 and "\x1b" in output
+assert not any(frame in output for frame in FRAMES)
+assert render(output) == (
+    "diagnostic\n* first action\n* second action\n* unfinished action"
+)
+status, output, _ = run_terminal(["./test", "many"], size=(6, 20))
+assert status == 0 and "more running actions" not in output
+screen = render(output)
+assert not any(frame in screen for frame in FRAMES)
+assert screen.count("long activity") == 20
+
+# Exercise the actual scheduler, including idle refreshes and parallel jobs.
+compiler = Path("slow-cc").resolve()
+compiler.write_text(
+    f"#!{sys.executable}\n"
+    "import os, sys, time\n"
+    "if '-c' in sys.argv:\n"
+    "    time.sleep(0.6)\n"
+    "    if os.environ.get('FAIL_CC') and any(\n"
+    "        arg.endswith('helper.c') for arg in sys.argv):\n"
+    "        print('sentinel failure', file=sys.stderr)\n"
+    "        sys.exit(1)\n"
+    "os.execv(os.environ['REAL_CC'], ['gcc'] + sys.argv[1:])\n"
+)
+compiler.chmod(0o755)
+build_env = dict(ENV, REAL_CC=shutil.which("gcc"))
+command = [GPRBUILD, "-Ptree/main.gpr", "-p", "-f", "-j2",
+           f"--compiler-subst=C,{compiler}"]
+baseline = subprocess.run(command, env=build_env, capture_output=True,
+                          check=True).stdout.decode()
+plain(baseline)
+status, output, _ = run_terminal(command, build_env)
+assert status == 0
+assert len(set(output) & set(FRAMES)) >= 3, repr(output)
+screen = render(output)
+assert "main.c" in screen and "helper.c" in screen
+assert re.search(rf"^{DOT} \[.*main\.c", screen, re.M)
+assert re.search(rf"^{DOT} \[.*helper\.c", screen, re.M)
+assert not any(frame in render(output) for frame in FRAMES)
+for option in ("-q", "-v"):
+    status, output, _ = run_terminal(command + [option], build_env)
+    assert status == 0
+    plain(output)
+status, output, _ = run_terminal(command, dict(build_env, FAIL_CC="1"))
+assert status != 0
+assert render(output).count("sentinel failure") == 1
+assert not any(frame in render(output) for frame in FRAMES)
+
+print("OK")

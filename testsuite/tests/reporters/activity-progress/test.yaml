@@ -1,0 +1,5 @@
+description: Animate active actions only on compatible terminals
+driver: python_script
+timeout: 180
+control:
+  - [SKIP, "'windows' in env.host.platform", "requires Unix pseudo-terminals"]

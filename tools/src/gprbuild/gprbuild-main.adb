@@ -38,7 +38,9 @@ with GPR2.Project.Registry.Attribute;
 with GPR2.Project.Registry.Pack;
 with GPR2.Project.Tree;
 with GPR2.Project.View;
+with GPR2.Reporter.Terminal;
 with GPR2.Source_Reference;
+with GPR2.Terminal;
 
 with GPRtools.Interrupt_Handler;
 with GPRtools.Options;
@@ -77,8 +79,26 @@ procedure GPRbuild.Main is
 
    function Execute
      (PM : in out GPR2.Build.Actions_Scheduler.Object'Class)
-      return Exit_Code_Type is
+      return Exit_Code_Type
+   is
+      use type GPR2.Reporter.User_Verbosity_Level;
+      use type GPR2.Reporter.Verbosity_Level;
    begin
+      if Opt.Console_Reporter.User_Verbosity /= GPR2.Reporter.Verbose
+        and then
+          (Opt.Console_Reporter.User_Verbosity /= GPR2.Reporter.Unset
+           or else Opt.Console_Reporter.Verbosity < GPR2.Reporter.Verbose)
+        and then GPR2.Terminal.Is_Supported (8, 4)
+      then
+         Opt.Tree.Set_Reporter
+           (GPR2.Reporter.Terminal.Create
+              (Verbosity           => Opt.Console_Reporter.Verbosity,
+               User_Verbosity      => Opt.Console_Reporter.User_Verbosity,
+               Use_Full_Pathname   => Opt.Console_Reporter.Full_Pathname,
+               Level_Report_Format =>
+                 Opt.Console_Reporter.Level_Report_Format));
+      end if;
+
       case Opt.Tree.Artifacts_Database.Execute
              (PM, Opt.PM_Options, Make_JS)
       is

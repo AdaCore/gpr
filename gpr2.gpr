@@ -123,6 +123,7 @@ library project GPR2 extends "gpr2_shared.gpr" is
             "GPR2.Reporter.Console",
             "GPR2.Reporter.Holders",
             "GPR2.Reporter.Log",
+            "GPR2.Reporter.Terminal",
             "GPR2.Source_Reference",
             "GPR2.Source_Reference.Attribute",
             "GPR2.Source_Reference.Identifier",
