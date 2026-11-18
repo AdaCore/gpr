@@ -1,5 +1,6 @@
 with Ada.Command_Line;
 with Ada.Text_IO;
+with GPR2.Message;
 with GPR2.Reporter;
 with GPR2.Reporter.Console;
 with GPR2.Reporter.Terminal;
@@ -35,6 +36,20 @@ procedure Test is
 
    Reporter : GPR2.Reporter.Object'Class := Create_Reporter;
 begin
+   if Ada.Command_Line.Argument_Count > 0
+     and then Ada.Command_Line.Argument (1) in "failed" | "warning"
+   then
+      Reporter.Start_Activity
+        ("one", Ada.Command_Line.Argument (1) & " action");
+      Reporter.Refresh_Activities;
+      Reporter.Finish_Activity
+        ("one", Level => (if Ada.Command_Line.Argument (1) = "failed"
+                          then GPR2.Message.Non_Critical_Error
+                          else GPR2.Message.Warning));
+      Reporter.Finish_Activities;
+      return;
+   end if;
+
    if Ada.Command_Line.Argument_Count > 0
      and then Ada.Command_Line.Argument (1) = "cycle"
    then

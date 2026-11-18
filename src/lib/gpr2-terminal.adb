@@ -88,6 +88,25 @@ package body GPR2.Terminal is
       Self.Append (ASCII.ESC & "[J");
    end Clear_Screen;
 
+   --------------
+   -- Colorize --
+   --------------
+
+   function Colorize (Text : String; Foreground : Color) return String is
+      --  Basic ANSI colors should be mapped to suitable shades by both
+      --  light and dark terminal themes.
+      Code : constant String :=
+        (case Foreground is
+            when Green  => "32",
+            when Yellow => "33",
+            when Red    => "31");
+   begin
+      if Ada.Environment_Variables.Value ("NO_COLOR", "") /= "" then
+         return Text;
+      end if;
+      return ASCII.ESC & "[" & Code & "m" & Text & ASCII.ESC & "[39m";
+   end Colorize;
+
    ------------------
    -- Create_Frame --
    ------------------

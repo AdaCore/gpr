@@ -19,7 +19,11 @@ from testsuite_support.tools import GPRBUILD
 
 FRAMES = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f"
 DOT = "\u25cf"
+GREEN_DOT = f"\x1b[32m{DOT}\x1b[39m"
+WARNING_DOT = f"\x1b[33m{DOT}\x1b[39m"
+RED_DOT = f"\x1b[31m{DOT}\x1b[39m"
 ENV = dict(os.environ, TERM="xterm-256color", LC_ALL="C.UTF-8")
+ENV.pop("NO_COLOR", None)
 
 
 def run_terminal(command, env=ENV, separate_error=False, size=(24, 80),
@@ -161,6 +165,9 @@ assert Path("captured.out").read_bytes() == pipe.stdout
 status, output, _ = run_terminal(["./test"])
 assert status == 0
 assert len(set(output) & set(FRAMES)) >= 2, repr(output)
+assert output.count(GREEN_DOT) == 2, repr(output)
+assert f"{GREEN_DOT} first action" in output
+assert f"{GREEN_DOT} second action" in output
 assert render(output) == (
     f"diagnostic\n{completed}"
 ), repr(output)
@@ -168,6 +175,25 @@ status, output, error = run_terminal(["./test"], separate_error=True)
 assert status == 0 and error == b"diagnostic\n"
 assert render(output) == completed
 plain(error.decode())
+
+# Completion colors reflect severity; NO_COLOR disables every color.
+for mode, marker in (("failed", RED_DOT), ("warning", WARNING_DOT)):
+    status, output, _ = run_terminal(["./test", mode])
+    assert status == 0 and f"{marker} {mode} action" in output
+    assert GREEN_DOT not in output
+    assert render(output) == f"{DOT} {mode} action"
+    status, output, _ = run_terminal(["./test", mode], dict(ENV, NO_COLOR="1"))
+    assert status == 0 and not re.search(r"\x1b\[[0-9;]*m", output)
+    assert render(output) == f"{DOT} {mode} action"
+# Keep the theme's palette even when fixed 256-color or RGB colors are supported.
+for term, colorterm in (("xterm", ""), ("xterm-256color", "truecolor"),
+                        ("xterm", "24bit")):
+    status, output, _ = run_terminal(["./test", "warning"],
+                                     dict(ENV, TERM=term, COLORTERM=colorterm))
+    assert status == 0 and f"{WARNING_DOT} warning action" in output
+status, output, _ = run_terminal(["./test"], dict(ENV, NO_COLOR="1"))
+assert status == 0 and "\x1b[32m" not in output
+assert render(output) == f"diagnostic\n{completed}"
 
 # The plain Console reporter never animates, including on a compatible tty.
 status, output, _ = run_terminal(["./test", "plain"])
@@ -335,6 +361,11 @@ compiler.write_text(
     "import os, sys, time\n"
     "if '-c' in sys.argv:\n"
     "    time.sleep(0.6)\n"
+    "    if any(arg.endswith('helper.c') for arg in sys.argv):\n"
+    "        if os.environ.get('DIAGNOSTIC_CC'):\n"
+    "            print(os.environ['DIAGNOSTIC_CC'], file=(\n"
+    "                sys.stdout if os.environ.get('DIAGNOSTIC_STDOUT')\n"
+    "                else sys.stderr), flush=True)\n"
     "    if os.environ.get('FAIL_CC') and any(\n"
     "        arg.endswith('helper.c') for arg in sys.argv):\n"
     "        print('sentinel failure', file=sys.stderr)\n"
@@ -356,6 +387,75 @@ assert "main.c" in screen and "helper.c" in screen
 assert re.search(rf"^{DOT} \[.*main\.c", screen, re.M)
 assert re.search(rf"^{DOT} \[.*helper\.c", screen, re.M)
 assert not any(frame in render(output) for frame in FRAMES)
+# A real compiler warning colors only the action that emitted it.
+helper = Path("tree/helper.c")
+original_helper = helper.read_text()
+try:
+    helper.write_text('#warning "status dot warning"\n' + original_helper)
+    status, output, _ = run_terminal(command, build_env)
+    assert status == 0
+    assert re.search(re.escape(WARNING_DOT) + r" [^\r\n]*helper\.c", output)
+    assert re.search(re.escape(GREEN_DOT) + r" [^\r\n]*main\.c", output)
+    lines = render(output).splitlines()
+    label = next(index for index, line in enumerate(lines)
+                 if line.startswith(f"{DOT} ") and line.endswith("helper.c"))
+    assert "status dot warning" in lines[label + 1], lines
+finally:
+    helper.write_text(original_helper)
+
+# Any displayed output warns on success, regardless of its wording or stream.
+for text, stdout in (
+    ("helper.c:1:1: WARNING: output warning", True),
+    ("warning: first diagnostic\nerror: second diagnostic", False),
+    ("\x1b[1;35mwarning\x1b[0m: colored diagnostic", False),
+    ("helper.c:25:07: (style) space required [-gnatyc]", False),
+    ("unstructured output", True),
+    ("tool: ordinary status output", False),
+    ("tool: not_a_warning: ordinary output", False),
+    ('warning: the text "error:" is part of this warning', False),
+):
+    diagnostic_env = dict(build_env, DIAGNOSTIC_CC=text,
+                          DIAGNOSTIC_STDOUT="1" if stdout else "")
+    status, output, _ = run_terminal(command, diagnostic_env)
+    assert status == 0
+    assert re.search(re.escape(WARNING_DOT) + r" [^\r\n]*helper\.c", output)
+    assert re.search(re.escape(GREEN_DOT) + r" [^\r\n]*main\.c", output)
+    lines = render(output).splitlines()
+    label = next(index for index, line in enumerate(lines)
+                 if line.startswith(f"{DOT} ") and line.endswith("helper.c"))
+    diagnostic = render(text).splitlines()
+    assert lines[label + 1:label + 1 + len(diagnostic)] == diagnostic, lines
+
+# Real GNAT style diagnostics also follow their warning-colored action label.
+style = Path("style")
+style.mkdir()
+(style / "main.gpr").write_text(
+    'project Main is\n'
+    '   for Object_Dir use "obj";\n'
+    '   for Main use ("style_main.adb");\n'
+    '   package Compiler is\n'
+    '      for Default_Switches ("Ada") use ("-gnatyc");\n'
+    '   end Compiler;\n'
+    'end Main;\n')
+(style / "style_main.adb").write_text(
+    "procedure Style_Main is\nbegin\n   null;\nend Style_Main;\n"
+    "--missing space\n")
+style_command = [GPRBUILD, "-Pstyle/main.gpr", "-p", "-f", "-j2"]
+status, output, _ = run_terminal(style_command)
+assert status == 0, output
+assert re.search(re.escape(WARNING_DOT) + r" [^\r\n]*style_main\.adb", output)
+lines = render(output).splitlines()
+label = next(index for index, line in enumerate(lines)
+             if line.startswith(f"{DOT} ") and line.endswith("style_main.adb"))
+assert "(style)" in lines[label + 1], lines
+for options in (["-q"], ["-v"]):
+    status, output, _ = run_terminal(style_command + options)
+    assert status == 0 and render(output).count("(style)") == 1
+    if options == ["-q"]:
+        assert DOT not in output
+    else:
+        plain(output)
+
 for option in ("-q", "-v"):
     status, output, _ = run_terminal(command + [option], build_env)
     assert status == 0
@@ -364,5 +464,11 @@ status, output, _ = run_terminal(command, dict(build_env, FAIL_CC="1"))
 assert status != 0
 assert render(output).count("sentinel failure") == 1
 assert not any(frame in render(output) for frame in FRAMES)
+
+assert re.search(re.escape(RED_DOT) + r" [^\r\n]*helper\.c", output)
+lines = render(output).splitlines()
+label = next(index for index, line in enumerate(lines)
+             if line.startswith(f"{DOT} ") and line.endswith("helper.c"))
+assert lines[label + 1] == "sentinel failure", lines
 
 print("OK")

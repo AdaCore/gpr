@@ -18,6 +18,13 @@ package GPR2.Terminal is
    --  Query the size after Is_Supported succeeds. Retain the last valid
    --  dimensions if a later size query fails.
 
+   type Color is (Green, Yellow, Red);
+
+   function Colorize (Text : String; Foreground : Color) return String;
+   --  Color Text, restoring the default foreground afterwards.
+   --  Use the terminal's ANSI palette to respect light and dark themes.
+   --  Honor NO_COLOR when it is set to a nonempty value.
+
    function Supports_UTF8 return Boolean;
    --  Whether the output encoding permits UTF-8. Keep an ASCII fallback on
    --  Windows, where the console code page can differ from the locale.

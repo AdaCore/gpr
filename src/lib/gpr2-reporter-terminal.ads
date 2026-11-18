@@ -31,7 +31,9 @@ package GPR2.Reporter.Terminal is
       Binary  : Boolean := False);
 
    overriding procedure Finish_Activity
-     (Self : in out Object; Id : String);
+     (Self  : in out Object;
+      Id    : String;
+      Level : Message.Level_Value := Message.End_User);
 
    overriding procedure Finish_Activities (Self : in out Object);
    --  Finish activities before copying a reporter with active activities.

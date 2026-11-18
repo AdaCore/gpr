@@ -190,7 +190,9 @@ package body GPR2.Reporter.Terminal is
    ---------------------
 
    overriding procedure Finish_Activity
-     (Self : in out Object; Id : String) is
+     (Self  : in out Object;
+      Id    : String;
+      Level : Message.Level_Value := Message.End_User) is
    begin
       if Self.Activities = null then
          return;
@@ -208,7 +210,12 @@ package body GPR2.Reporter.Terminal is
                         or else Self.Verbosity /= Quiet)
             then
                Append (Self.Activities.Completed,
-                       Dot (Self) & " "
+                       TTY.Colorize
+                         (Dot (Self),
+                          (case Level is
+                             when Any_Error => TTY.Red,
+                             when Warning   => TTY.Yellow,
+                             when others    => TTY.Green)) & " "
                        & Self.Activities.Running (Index).Text & ASCII.LF);
             end if;
             Self.Activities.Running.Delete (Index);

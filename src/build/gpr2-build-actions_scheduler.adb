@@ -39,6 +39,7 @@ package body GPR2.Build.Actions_Scheduler is
    use GNATCOLL.Directed_Graph;
    use GPR2.Build.Actions;
    use GPR2.Reporter;
+   use type GPR2.Message.Level_Value;
 
    package GDG renames GNATCOLL.Directed_Graph;
    package GOP renames GNATCOLL.OS.Process;
@@ -229,11 +230,16 @@ package body GPR2.Build.Actions_Scheduler is
       Context : access GPR2.Build.Actions_Scheduler.Context)
       return Collect_Status
    is
+      Defer_Output : constant Boolean := Tree_Db.Reporter.Has_Activities;
 
       function Internal return Collect_Status;
       --  Wrapper around real process used to simplify the code.
       --  If Internal returns Abort_Execution, a message is reported to
       --  the user.
+
+      procedure Report_Output;
+      --  Interactive completions precede their captured output. Other
+      --  reporters retain the existing order before post-processing.
 
       --------------
       -- Internal --
@@ -249,21 +255,8 @@ package body GPR2.Build.Actions_Scheduler is
               & "' is still running or pending. Cannot collect the job"
               & " before it finishes");
 
-         Tree_Db.Reporter.Finish_Activity (Action.UID.Serialize);
-
-         if Length (Handler.Stdout) > 0 and then Action.Display_Output then
-            Tree_Db.Reporter.Report
-              (-Handler.Stdout,
-               Level  => GPR2.Message.Important,
-               Binary => True);
-         end if;
-
-         if Length (Handler.Stderr) > 0 then
-            Tree_Db.Reporter.Report
-              (-Handler.Stderr,
-               To_Stderr => True,
-               Level     => GPR2.Message.Important,
-               Binary    => True);
+         if not Defer_Output then
+            Report_Output;
          end if;
 
          case Handler.Status is
@@ -370,8 +363,47 @@ package body GPR2.Build.Actions_Scheduler is
             return Abort_Execution;
       end Internal;
 
+      -------------------
+      -- Report_Output --
+      -------------------
+
+      procedure Report_Output is
+      begin
+         if Length (Handler.Stdout) > 0 and then Action.Display_Output then
+            Tree_Db.Reporter.Report
+              (-Handler.Stdout,
+               Level  => GPR2.Message.Important,
+               Binary => True);
+         end if;
+
+         if Length (Handler.Stderr) > 0 then
+            Tree_Db.Reporter.Report
+              (-Handler.Stderr,
+               To_Stderr => True,
+               Level     => GPR2.Message.Important,
+               Binary    => True);
+         end if;
+      end Report_Output;
+
       Result : constant Collect_Status := Internal;
+      Level  : GPR2.Message.Level_Value := GPR2.Message.End_User;
    begin
+      if Result = Abort_Execution then
+         Level := GPR2.Message.Non_Critical_Error;
+      elsif Handler.Status = Finished
+        and then (Length (Handler.Stderr) > 0
+                  or else (Action.Display_Output
+                           and then Length (Handler.Stdout) > 0))
+      then
+         Level := GPR2.Message.Warning;
+      end if;
+
+      Tree_Db.Reporter.Finish_Activity (Action.UID.Serialize, Level);
+
+      if Defer_Output then
+         Report_Output;
+      end if;
+
       if Result = Abort_Execution then
          declare
             Msg : constant String := Action.Failure_Message;

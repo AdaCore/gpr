@@ -76,8 +76,11 @@ package GPR2.Reporter is
    --  reports Text as an ordinary message. Interactive reporters may retain
    --  it until Finish_Activity and animate it during Refresh_Activities.
 
-   procedure Finish_Activity (Self : in out Object; Id : String) is null;
-   --  Stop displaying the activity identified by Id, if it is active.
+   procedure Finish_Activity
+     (Self  : in out Object;
+      Id    : String;
+      Level : Message.Level_Value := Message.End_User) is null;
+   --  Finish the activity with its highest diagnostic level.
 
    procedure Finish_Activities (Self : in out Object) is null;
    --  Finish any remaining activities, including on exceptional exit.
