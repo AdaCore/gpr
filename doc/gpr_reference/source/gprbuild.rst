@@ -192,6 +192,11 @@ Build behavior
   Do not pass a run-path option to the linker, even when ``Run_Path_Option``
   is declared.
 
+``-nostdlib``
+  Pass ``-nostdlib`` to both the binder and the linker. For Ada, the binder
+  omits the default runtime libraries, including ``libgnat``. The linker
+  omits the toolchain's default libraries, such as ``libc`` and ``libgcc``.
+
 ``-o`` *name*
   Name the output executable *name*. Requires exactly one entry point.
 
@@ -271,7 +276,7 @@ The following switches are accepted for compatibility with Ada compilers and
 are forwarded to the Ada compiler:
 
 ``-g[``\ *opt*\ ``]``, ``-O[``\ *level*\ ``]``, ``-fno-inline``,
-``-fstack-check``, ``-nostdinc``, ``-nostdlib``
+``-fstack-check``, ``-nostdinc``
 
 
 .. index:: pair: GPRbuild; build execution, DAG, incremental build

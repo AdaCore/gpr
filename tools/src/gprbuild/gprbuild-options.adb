@@ -281,7 +281,7 @@ package body GPRbuild.Options is
             Hidden         => True));
 
       Parser.Add_Argument
-        (Compiler_Group,
+        (Build_Group,
          Create
            ("-nostdlib",
             Help =>
