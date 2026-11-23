@@ -1,0 +1,6 @@
+description:
+    File I/O below, at and above the host runtime's path limit, including
+    large JSON readers, descriptor ownership and temporary files
+driver: build_and_run
+project_file: files
+main: main

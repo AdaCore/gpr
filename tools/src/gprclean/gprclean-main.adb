@@ -25,7 +25,6 @@ with Ada.Strings.Unbounded;
 with GNAT.OS_Lib;
 with GNATCOLL.OS.Dir;
 
-with GNATCOLL.OS.FSUtil;
 with GNATCOLL.OS.Process;
 with GNATCOLL.OS.Stat;
 with GNATCOLL.Traces;
@@ -52,6 +51,7 @@ with GPR2.Project.View.Set;
 with GPR2.Project.View.Vector;
 with GPR2.Reporter;
 with GPR2.Source_Reference;
+with GPR2.Utils.File_IO;
 
 with GPRtools.Options;
 with GPRtools.Program_Termination;
@@ -320,15 +320,17 @@ function GPRclean.Main return Ada.Command_Line.Exit_Status is
             Opts.Tree.Reporter.Report (Name);
 
          else
+            --  Permission checks and changes need the same path handling as
+            --  deletion, while preserving read-only protection without -f.
             if Opts.Force_Deletions
-              or else GNAT.OS_Lib.Is_Owner_Writable_File (Name)
-              or else GNAT.OS_Lib.Is_Symbolic_Link (Name)
+              or else GPR2.Utils.File_IO.Is_Writable (Name)
+              or else Stat.Is_Symbolic_Link (Attrs)
             then
-               Success := GNATCOLL.OS.FSUtil.Remove_File (Name);
+               Success := GPR2.Utils.File_IO.Remove_File (Name);
 
                if not Success then
-                  GNAT.OS_Lib.Set_Writable (Name);
-                  Success := GNATCOLL.OS.FSUtil.Remove_File (Name);
+                  GPR2.Utils.File_IO.Set_Writable (Name);
+                  Success := GPR2.Utils.File_IO.Remove_File (Name);
                end if;
             else
                Success := False;

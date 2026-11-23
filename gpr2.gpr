@@ -136,6 +136,8 @@ library project GPR2 extends "gpr2_shared.gpr" is
             "GPR2.Tree_Internal.View_Builder",
             "GPR2.Unicode",
             "GPR2.Utils",
+            "GPR2.Utils.File_IO",
+            "GPR2.Utils.File_IO.Platform",
             "GPR2.Utils.Hash",
             "GPR2.Version",
             "GPR2.View_Base_Internal",
@@ -253,9 +255,13 @@ library project GPR2 extends "gpr2_shared.gpr" is
          when "Windows_NT" =>
             for Body ("GPR2.Build.Jobserver_Protocol.Semaphore") use
               "gpr2-build-jobserver_protocol-semaphore.adb";
+            for Body ("GPR2.Utils.File_IO.Platform") use
+              "gpr2-utils-file_io-platform__windows.adb";
          when "UNIX" =>
             for Body ("GPR2.Build.Jobserver_Protocol.Semaphore") use
               "gpr2-build-jobserver_protocol-semaphore__dummy.adb";
+            for Body ("GPR2.Utils.File_IO.Platform") use
+              "gpr2-utils-file_io-platform__unix.adb";
       end case;
    end Naming;
 

@@ -6,18 +6,16 @@
 
 with Ada.Characters.Handling;
 
-with GNATCOLL.OS.Temp;
 with GNATCOLL.OS.FS;
-with GNATCOLL.OS.FSUtil;
 with GNATCOLL.Traces;
 
 with GPR2.Build.Tree_Db;
+with GPR2.Utils.File_IO;
 with GPR2.View_Ids;
 
 package body GPR2.Build.Actions is
 
    package GOF renames GNATCOLL.OS.FS;
-   package GOT renames GNATCOLL.OS.Temp;
 
    Traces : constant GNATCOLL.Traces.Trace_Handle :=
               GNATCOLL.Traces.Create
@@ -68,13 +66,12 @@ package body GPR2.Build.Actions is
      (Self : in out Object'Class;
       Scope : Temp_File_Scope)
    is
-      use GNATCOLL.OS.FSUtil;
    begin
       if Scope = Global then
          Self.Tree.Clear_Temp_Files;
       else
          for F of Self.Tmp_Files loop
-            if not Remove_File (String (F)) then
+            if not GPR2.Utils.File_IO.Remove_File (String (F)) then
                Traces.Trace
                  ("error: could not remove temp file " & String (F));
             end if;
@@ -129,14 +126,15 @@ package body GPR2.Build.Actions is
    -----------------------------
 
    function Get_Or_Create_Temp_File
-     (Self      : in out Object'Class;
-      Purpose   : Filename_Type;
-      Scope     : Temp_File_Scope;
-      Extension : Simple_Name := ".tmp") return Tree_Db.Temp_File is
+     (Self         : in out Object'Class;
+      Purpose      : Filename_Type;
+      Scope        : Temp_File_Scope;
+      Extension    : Simple_Name := ".tmp";
+      Bounded_Path : Boolean := False) return Tree_Db.Temp_File is
    begin
       if Scope = Global then
          return Self.Tree.Get_Or_Create_Temp_File
-           (Self.View, Purpose, Extension);
+           (Self.View, Purpose, Extension, Bounded_Path);
       else
          if Self.Tmp_Files.Contains (Purpose) then
             declare
@@ -149,22 +147,15 @@ package body GPR2.Build.Actions is
             end;
          else
             declare
-               Dir    : constant String :=
-                          (if Self.Tree.Build_Options.Use_Obj_Dir_As_Temp_Dir
-                           then Self.View.Object_Directory.String_Value
-                           else GNATCOLL.OS.Temp.System_Temp_Dir);
-               Handle : constant GOT.Temp_File_Handle :=
-                          GNATCOLL.OS.Temp.Create_Temp_File
-                            (Prefix      => String
-                               (Self.UID.Db_Filename (True) & "-" & Purpose
-                                & "_"),
-                             Suffix      => String (Extension),
-                             Dir         => Dir,
-                             Auto_Close  => False);
-               Dest   : constant Filename_Type :=
-                          Filename_Type (GNATCOLL.OS.Temp.Path (Handle));
-               FD     : constant GOF.File_Descriptor :=
-                          GOT.File_Descriptor (Handle);
+               File   : constant Tree_Db.Temp_File :=
+                          Self.Tree.Create_Temp_File
+                            (For_View     => Self.View,
+                             Prefix       => Self.UID.Db_Filename (True)
+                                             & "-" & Purpose,
+                             Extension    => Extension,
+                             Bounded_Path => Bounded_Path);
+               Dest   : constant Filename_Type := File.Path;
+               FD     : constant GOF.File_Descriptor := File.FD;
 
                use type GOF.File_Descriptor;
             begin

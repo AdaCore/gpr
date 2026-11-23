@@ -1,0 +1,12 @@
+short
+binder status: 0
+binder response file: True
+search switches preserved: True
+path fits runtime limit: True
+result: Hello world!
+deep
+binder status: 0
+binder response file: True
+search switches preserved: True
+path fits runtime limit: True
+result: Hello world!

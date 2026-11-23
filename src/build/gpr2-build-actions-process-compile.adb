@@ -23,6 +23,7 @@ with GPR2.Project.Attribute;
 with GPR2.Project.Tree;
 with GPR2.Source_Reference;
 with GPR2.Tree_Internal;
+with GPR2.Utils.File_IO;
 with GPR2.View_Ids;
 with GPR2.View_Internal;
 with GNAT.OS_Lib;
@@ -353,7 +354,8 @@ package body GPR2.Build.Actions.Process.Compile is
          declare
             File     : constant Tree_Db.Temp_File :=
                          Self.Get_Or_Create_Temp_File
-                           (Lang_Img (Self.Lang) & "_config", Global);
+                           (Lang_Img (Self.Lang) & "_config", Global,
+                            Bounded_Path => True);
          begin
             if File.FD /= Null_FD then
                Write_Tmpl (File.FD,
@@ -381,7 +383,10 @@ package body GPR2.Build.Actions.Process.Compile is
                Close (File.FD);
             end if;
 
-            Add_Options_With_Arg (Cfg_File_Opt, String (File.Path), False);
+            Add_Options_With_Arg
+              (Cfg_File_Opt,
+               GPR2.Utils.File_IO.Native_Path (String (File.Path)),
+               False);
          end;
       end Add_Config_File;
 
@@ -406,7 +411,8 @@ package body GPR2.Build.Actions.Process.Compile is
             Tmp : constant Tree_Db.Temp_File :=
                     Self.Get_Or_Create_Temp_File
                       (Lang_Img (Self.Lang) & "_inc_path",
-                       Actions.Global);
+                       Actions.Global,
+                       Bounded_Path => True);
 
          begin
             if Tmp.FD /= Null_FD then
@@ -451,7 +457,8 @@ package body GPR2.Build.Actions.Process.Compile is
                              Path_Name.Create_File (Inc_File);
             begin
                Cmd_Line.Add_Env_Variable
-                 (String (Attr.Value.Text), Full_Path.String_Value);
+                 (String (Attr.Value.Text),
+                  GPR2.Utils.File_IO.Native_Path (Full_Path.String_Value));
             end;
 
             return;
@@ -487,13 +494,17 @@ package body GPR2.Build.Actions.Process.Compile is
                if Spec_File.FD /= Null_FD then
                   Write (Spec_File.FD, "*" & Attr.Values.First_Element.Text &
                            ":" & ASCII.LF);
-                  Write (Spec_File.FD, "+ @" & Quoted (String (Inc_File)) &
-                           ASCII.LF);
+                  Write
+                    (Spec_File.FD,
+                     "+ @" & Quoted
+                       (GPR2.Utils.File_IO.Native_Path (String (Inc_File)))
+                     & ASCII.LF);
                   Close (Spec_File.FD);
                end if;
 
                Cmd_Line.Add_Argument
-                 ("-specs=" & String (Spec_File.Path),
+                 ("-specs="
+                  & GPR2.Utils.File_IO.Native_Path (String (Spec_File.Path)),
                   Build.Command_Line.Ignore);
             end;
 
@@ -539,7 +550,8 @@ package body GPR2.Build.Actions.Process.Compile is
             Map_File : constant Tree_Db.Temp_File :=
                          Self.Get_Or_Create_Temp_File
                            (Lang_Img (Self.Lang) & "_mapping_" & Slot_Img,
-                            Global);
+                            Global,
+                            Bounded_Path => True);
          begin
             if Map_File.FD /= Null_FD then
                declare
@@ -694,7 +706,9 @@ package body GPR2.Build.Actions.Process.Compile is
                Close (Map_File.FD);
             end if;
 
-            Add_Options_With_Arg (Attr, String (Map_File.Path), False);
+            Add_Options_With_Arg
+              (Attr, GPR2.Utils.File_IO.Native_Path (String (Map_File.Path)),
+               False);
          end;
       end Add_Mapping_File;
 

@@ -1,0 +1,26 @@
+project Prj is
+
+   for Source_Dirs use ("src");
+   for Object_Dir use external ("OBJ_DIR", "obj");
+   for Exec_Dir use ".";
+   for Main use ("main.adb");
+
+   Response := external ("RESPONSE", "no");
+
+   package Naming is
+      for Spec ("Pkg1") use external ("PKG1", "pkg1.ads");
+      for Spec ("Pkg2") use external ("PKG2", "pkg2.ads");
+   end Naming;
+
+   package Compiler is
+      for Response_File_Format ("Ada") use "GCC_GNU";
+      for Response_File_Switches ("Ada") use ("@");
+      case Response is
+         when "yes" =>
+            for Max_Command_Line_Length use "1";
+         when others =>
+            null;
+      end case;
+   end Compiler;
+
+end Prj;

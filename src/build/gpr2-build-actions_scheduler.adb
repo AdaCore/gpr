@@ -31,9 +31,11 @@ with GPR2.Build.Actions.Process.Post_Bind;
 with GPR2.Build.Actions_Scheduler.Notifications;
 with GPR2.Build.Response_Files;
 with GPR2.Build.Tree_Db;
+with GPR2.Project.Tree;
 with GPR2.Reporter;
 with GPR2.Source_Reference;
 with GPR2.Message;
+with GPR2.Utils.File_IO;
 
 package body GPR2.Build.Actions_Scheduler is
    use GNATCOLL.OS.Process;
@@ -1967,6 +1969,12 @@ package body GPR2.Build.Actions_Scheduler is
                return Failed_Cmd_Line_Computation;
             end if;
          exception
+            when E : GPR2.Utils.File_IO.Temp_File_Error =>
+               Action.View.Tree.Reporter.Report
+                 (Ada.Exceptions.Exception_Message (E),
+                  To_Stderr => True,
+                  Level     => GPR2.Message.Important);
+               return Failed_Cmd_Line_Computation;
             when Action_Error =>
                return Failed_Cmd_Line_Computation;
          end;

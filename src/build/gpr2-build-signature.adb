@@ -13,6 +13,7 @@ with GNATCOLL.Traces;
 with GPR2.Build.Actions;
 with GPR2.Build.Artifacts.Files;
 with GPR2.Project.Tree;
+with GPR2.Utils.File_IO;
 
 package body GPR2.Build.Signature is
 
@@ -190,7 +191,8 @@ package body GPR2.Build.Signature is
 
       Signature : Object;
       Parser    : JSON.JSON_Parser;
-      Data      : Buffer.Reader := Buffer.Open (String (Db_File.Value));
+      Data      : Buffer.Reader :=
+                    GPR2.Utils.File_IO.Open_Reader (Db_File.String_Value);
       Event     : JSON.JSON_Parser_Event;
 
       function Decoded (Event : JSON.JSON_Parser_Event) return String;
@@ -453,7 +455,7 @@ package body GPR2.Build.Signature is
       W.End_Object;
       W.Close;
 
-      FD := Open (Db_File.String_Value, Write_Mode);
+      FD := GPR2.Utils.File_IO.Open (Db_File.String_Value, Write_Mode);
 
       if FD = Invalid_FD then
          raise GPR2.Build.Actions.Action_Error

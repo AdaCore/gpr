@@ -1,0 +1,135 @@
+long source names
+initial build
+[Ada Bind] main (prj.gpr): 0
+[Ada Compile] main.adb (prj.gpr): 0
+[Ada Compile] pkg1.ads (prj.gpr): 0
+[Ada Compile] pkg2.ads (prj.gpr): 0
+[Ada Post-Bind] b__main.adb (prj.gpr): 0
+[Link] main (prj.gpr): 0
+result: 3
+signatures: True
+unchanged build
+[Ada Bind] main (prj.gpr): SKIPPED
+[Ada Compile] main.adb (prj.gpr): SKIPPED
+[Ada Compile] pkg1.ads (prj.gpr): SKIPPED
+[Ada Compile] pkg2.ads (prj.gpr): SKIPPED
+[Ada Post-Bind] b__main.adb (prj.gpr): SKIPPED
+[Link] main (prj.gpr): SKIPPED
+large signatures
+[Ada Bind] main (prj.gpr): SKIPPED
+[Ada Compile] main.adb (prj.gpr): SKIPPED
+[Ada Compile] pkg1.ads (prj.gpr): SKIPPED
+[Ada Compile] pkg2.ads (prj.gpr): SKIPPED
+[Ada Post-Bind] b__main.adb (prj.gpr): SKIPPED
+[Link] main (prj.gpr): SKIPPED
+read-only signature preserved: True
+remaining files: []
+response files
+[Ada Bind] main (prj.gpr): 0
+[Ada Compile] main.adb (prj.gpr): 0
+[Ada Compile] pkg1.ads (prj.gpr): 0
+[Ada Compile] pkg2.ads (prj.gpr): 0
+[Ada Post-Bind] b__main.adb (prj.gpr): 0
+[Link] main (prj.gpr): 0
+compiler response files: True
+long response paths: True
+result: 3
+temporary files: []
+unchanged response build
+[Ada Bind] main (prj.gpr): SKIPPED
+[Ada Compile] main.adb (prj.gpr): SKIPPED
+[Ada Compile] pkg1.ads (prj.gpr): SKIPPED
+[Ada Compile] pkg2.ads (prj.gpr): SKIPPED
+[Ada Post-Bind] b__main.adb (prj.gpr): SKIPPED
+[Link] main (prj.gpr): SKIPPED
+remaining files: []
+deep object directory
+initial build
+[Ada Bind] main (prj.gpr): 0
+[Ada Compile] main.adb (prj.gpr): 0
+[Ada Compile] pkg1.ads (prj.gpr): 0
+[Ada Compile] pkg2.ads (prj.gpr): 0
+[Ada Post-Bind] b__main.adb (prj.gpr): 0
+[Link] main (prj.gpr): 0
+result: 3
+signatures: True
+unchanged build
+[Ada Bind] main (prj.gpr): SKIPPED
+[Ada Compile] main.adb (prj.gpr): SKIPPED
+[Ada Compile] pkg1.ads (prj.gpr): SKIPPED
+[Ada Compile] pkg2.ads (prj.gpr): SKIPPED
+[Ada Post-Bind] b__main.adb (prj.gpr): SKIPPED
+[Link] main (prj.gpr): SKIPPED
+large signatures
+[Ada Bind] main (prj.gpr): SKIPPED
+[Ada Compile] main.adb (prj.gpr): SKIPPED
+[Ada Compile] pkg1.ads (prj.gpr): SKIPPED
+[Ada Compile] pkg2.ads (prj.gpr): SKIPPED
+[Ada Post-Bind] b__main.adb (prj.gpr): SKIPPED
+[Link] main (prj.gpr): SKIPPED
+read-only signature preserved: True
+remaining files: []
+response files
+[Ada Bind] main (prj.gpr): 0
+[Ada Compile] main.adb (prj.gpr): 0
+[Ada Compile] pkg1.ads (prj.gpr): 0
+[Ada Compile] pkg2.ads (prj.gpr): 0
+[Ada Post-Bind] b__main.adb (prj.gpr): 0
+[Link] main (prj.gpr): 0
+compiler response files: True
+long response paths: True
+result: 3
+temporary files: []
+unchanged response build
+[Ada Bind] main (prj.gpr): SKIPPED
+[Ada Compile] main.adb (prj.gpr): SKIPPED
+[Ada Compile] pkg1.ads (prj.gpr): SKIPPED
+[Ada Compile] pkg2.ads (prj.gpr): SKIPPED
+[Ada Post-Bind] b__main.adb (prj.gpr): SKIPPED
+[Link] main (prj.gpr): SKIPPED
+remaining files: []
+deep object directory with fallback
+initial build
+[Ada Bind] main (prj.gpr): 0
+[Ada Compile] main.adb (prj.gpr): 0
+[Ada Compile] pkg1.ads (prj.gpr): 0
+[Ada Compile] pkg2.ads (prj.gpr): 0
+[Ada Post-Bind] b__main.adb (prj.gpr): 0
+[Link] main (prj.gpr): 0
+result: 3
+signatures: True
+unchanged build
+[Ada Bind] main (prj.gpr): SKIPPED
+[Ada Compile] main.adb (prj.gpr): SKIPPED
+[Ada Compile] pkg1.ads (prj.gpr): SKIPPED
+[Ada Compile] pkg2.ads (prj.gpr): SKIPPED
+[Ada Post-Bind] b__main.adb (prj.gpr): SKIPPED
+[Link] main (prj.gpr): SKIPPED
+large signatures
+[Ada Bind] main (prj.gpr): SKIPPED
+[Ada Compile] main.adb (prj.gpr): SKIPPED
+[Ada Compile] pkg1.ads (prj.gpr): SKIPPED
+[Ada Compile] pkg2.ads (prj.gpr): SKIPPED
+[Ada Post-Bind] b__main.adb (prj.gpr): SKIPPED
+[Link] main (prj.gpr): SKIPPED
+read-only signature preserved: True
+remaining files: []
+response files
+[Ada Bind] main (prj.gpr): 0
+[Ada Compile] main.adb (prj.gpr): 0
+[Ada Compile] pkg1.ads (prj.gpr): 0
+[Ada Compile] pkg2.ads (prj.gpr): 0
+[Ada Post-Bind] b__main.adb (prj.gpr): 0
+[Link] main (prj.gpr): 0
+compiler response files: True
+long response paths: True
+result: 3
+temporary files: []
+unchanged response build
+[Ada Bind] main (prj.gpr): SKIPPED
+[Ada Compile] main.adb (prj.gpr): SKIPPED
+[Ada Compile] pkg1.ads (prj.gpr): SKIPPED
+[Ada Compile] pkg2.ads (prj.gpr): SKIPPED
+[Ada Post-Bind] b__main.adb (prj.gpr): SKIPPED
+[Link] main (prj.gpr): SKIPPED
+remaining files: []

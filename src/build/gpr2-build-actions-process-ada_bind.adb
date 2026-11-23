@@ -36,6 +36,7 @@ with GPR2.Project.View.Vector;
 pragma Warnings (On);
 with GPR2.Project.Tree;
 with GPR2.Source_Reference;
+with GPR2.Utils.File_IO;
 with GPR2.View_Ids;
 
 package body GPR2.Build.Actions.Process.Ada_Bind is
@@ -185,7 +186,7 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
          use GNATCOLL.OS.FS;
          Map_File     : constant Tree_Db.Temp_File :=
                           Self.Get_Or_Create_Temp_File
-                            ("mapping", Local);
+                            ("mapping", Local, Bounded_Path => True);
          S_Suffix     : constant String :=
                           Self.View.Attribute
                             (PRA.Compiler.Mapping_Spec_Suffix,
@@ -229,7 +230,8 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
          end if;
 
          Cmd_Line.Add_Argument
-           ("-F=" & String (Map_File.Path), Build.Command_Line.Ignore);
+           ("-F=" & GPR2.Utils.File_IO.Native_Path (String (Map_File.Path)),
+            Build.Command_Line.Ignore);
       end Add_Mapping_File;
 
       --------------------
@@ -570,7 +572,7 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
       declare
          Resp_File : constant Tree_Db.Temp_File :=
                        Self.Get_Or_Create_Temp_File
-                         ("response_file", Local);
+                         ("response_file", Local, Bounded_Path => True);
       begin
          Self.Response_Files.Register
            (Resp_File.FD,

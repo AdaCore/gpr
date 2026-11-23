@@ -31,6 +31,7 @@ with GPR2.Project.Tree;
 with GPR2.Reporter;
 with GPR2.Source_Reference;
 with GPR2.Source_Reference.Value;
+with GPR2.Utils.File_IO;
 with GPR2.Build.Response_Files;
 
 package body GPR2.Build.Actions.Process.Link is
@@ -1352,7 +1353,8 @@ package body GPR2.Build.Actions.Process.Link is
                               (Self,
                                "syms_export",
                                Local,
-                               ".def");
+                               ".def",
+                               Bounded_Path => True);
          begin
             if Attr.Is_Defined then
                File_Format :=
@@ -1490,8 +1492,10 @@ package body GPR2.Build.Actions.Process.Link is
          if Symbol_File.Is_Defined then
             Cmd_Line.Add_Argument
               (Export_File_Switch.Value.Text &
-                 String
-                 (Symbol_File.Relative_Path (Self.Working_Directory)),
+                 (if On_Windows then
+                     GPR2.Utils.File_IO.Native_Path (Symbol_File.String_Value)
+                  else String
+                    (Symbol_File.Relative_Path (Self.Working_Directory))),
                Build.Command_Line.Ignore);
          end if;
       end if;

@@ -1,0 +1,7 @@
+native paths: OK
+short: OK
+max - 1: OK
+max: OK
+max + 1: OK
+bounded temporary files: OK
+reader errors: OK
