@@ -1,0 +1,8 @@
+project Prj is
+   Build_Dir := Project'Project_Dir & external ("BUILD_DIR", "build");
+
+   for Create_Missing_Dirs use "True";
+   for Source_Dirs use ("src");
+   for Main use ("main.adb");
+   for Object_Dir use Build_Dir & "/obj";
+end Prj;

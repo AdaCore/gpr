@@ -99,7 +99,8 @@ package GPR2.Project.Tree is
    --  direcctories.
    --
    --  @enum Do_Nothing
-   --    do nothing about those
+   --    do not create missing directories, even when the root project sets
+   --    the Create_Missing_Dirs attribute to true
    --  @enum Create_Relative
    --    create the missing directories only when they're relative to the
    --    project view.

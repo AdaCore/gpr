@@ -1,0 +1,4 @@
+plain: OK
+remove-dirs: OK
+dry-run: OK
+dry-run-remove-dirs: OK
