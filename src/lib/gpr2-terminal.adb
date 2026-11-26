@@ -189,6 +189,7 @@ package body GPR2.Terminal is
 
       --  A tty alone does not guarantee compatible cursor sequences.
 
+      pragma Warnings (Off, "this code can never be executed*");
       if not On_Windows
         and then not
           (Term = "ansi" or else Term = "linux" or else Term = "cygwin"
@@ -205,6 +206,7 @@ package body GPR2.Terminal is
       then
          return False;
       end if;
+      pragma Warnings (On, "this code can never be executed*");
 
       if Query_Size (W'Access, H'Access) = 0 or else W <= 0 or else H <= 0 then
          return False;
