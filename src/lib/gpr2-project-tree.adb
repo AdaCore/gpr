@@ -866,12 +866,9 @@ package body GPR2.Project.Tree is
             File_Reader      => File_Reader,
             Environment      => Environment);
 
-          --  If the knowledge base is not defined, create one while taking
-          --  into account the options. Parse the targets as they are required
-          --  for other public subprograms of the libgpr2 API, such as
-          --  obtaining the normalized targets.
 
          if not Self.Tree.Get_KB.Is_Defined then
+            --  Target normalization needs a KB even with an explicit config
             Self.Get.Set_KB
               (Options.Base (Environment, GPR2.KB.Targetset_Only_Flags));
          end if;

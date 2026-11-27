@@ -18,6 +18,8 @@
 
 --  This utility collects all files of the GPRconfig Knowledge Base and
 --  composes them into a single file intended for embedding in GPR2 library.
+--  It also extracts targetsets from XML and generates Create_Targetsets_KB
+--  to initialize them without parsing the embedded XML at runtime.
 
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Characters.Handling;
@@ -29,6 +31,11 @@ with Ada.Text_IO;
 
 with GNAT.Command_Line;
 with GNAT.OS_Lib;
+with DOM.Core.Documents;
+with DOM.Core.Elements;
+with DOM.Core.Nodes;
+with DOM.Readers;
+with Input_Sources.File;
 
 with Direct_IO;
 
@@ -50,15 +57,26 @@ function Collect_KB return Natural is
                        (Output_Name,
                         Directory      => Directories.Current_Directory,
                         Case_Sensitive => False));
-   --  Output file where composed knoledge base should be written
+   --  Output file where composed knowledge base should be written
 
    KB_Dir      : Unbounded_String;
    --  Location of knowledge base
 
    Output      : Unbounded_String;
 
+   package String_Lists is new
+     Ada.Containers.Indefinite_Ordered_Sets (String);
+   use String_Lists;
+
+   XML_Files : Set;
+
    procedure Add_File (Path : String);
    --  Add file to the generated output
+
+   procedure Generate_Targetsets;
+   --  Generate Create_Targetsets_KB from the targetset elements in XML_Files.
+   --  Canonical names and target patterns are emitted as Ada initialization
+   --  code; compiler information and fallback target sets are not included.
 
    procedure Help;
    --  Displays help on using this application
@@ -97,6 +115,139 @@ function Collect_KB return Natural is
 
       Text_IO.Close (KB_File_In);
    end Add_File;
+
+   -------------------------
+   -- Generate_Targetsets --
+   -------------------------
+
+   procedure Generate_Targetsets is
+      use DOM.Core;
+      use DOM.Core.Nodes;
+
+      procedure Read_Targetsets (Filename : String);
+
+      ---------------------
+      -- Read_Targetsets --
+      ---------------------
+
+      procedure Read_Targetsets (Filename : String) is
+         Input    : Input_Sources.File.File_Input;
+         Reader   : DOM.Readers.Tree_Reader;
+         Set_Node : Node;
+         Pattern  : Node;
+
+         function Text (Element : Node) return String;
+
+         ----------
+         -- Text --
+         ----------
+
+         function Text (Element : Node) return String is
+            Result : Unbounded_String;
+            Child  : Node := First_Child (Element);
+         begin
+            while Child /= null loop
+               if Node_Type (Child) in Text_Node | Cdata_Section_Node then
+                  Append (Result, Node_Value (Child));
+               end if;
+
+               Child := Next_Sibling (Child);
+            end loop;
+
+            return To_String (Result);
+         end Text;
+
+      begin
+         Input_Sources.File.Open (Filename, Input);
+
+         begin
+            DOM.Readers.Parse (Reader, Input);
+         exception
+            when others =>
+               Input_Sources.File.Close (Input);
+               raise;
+         end;
+
+         Input_Sources.File.Close (Input);
+
+         Set_Node := First_Child
+           (DOM.Core.Documents.Get_Element (DOM.Readers.Get_Tree (Reader)));
+
+         while Set_Node /= null loop
+            if Node_Type (Set_Node) = Element_Node
+              and then Node_Name (Set_Node) = "targetset"
+            then
+               declare
+                  Canonical : constant String :=
+                    DOM.Core.Elements.Get_Attribute (Set_Node, "canonical");
+                  Patterns  : Unbounded_String;
+               begin
+                  if Canonical = "" then
+                     raise Fail_Error with
+                       Filename & ": missing canonical target";
+                  end if;
+
+                  Pattern := First_Child (Set_Node);
+
+                  while Pattern /= null loop
+                     if Node_Type (Pattern) = Element_Node
+                       and then Node_Name (Pattern) = "target"
+                     then
+                        Append
+                          (Patterns,
+                           "         Item.Patterns.Append" & ASCII.LF &
+                           "           (GNAT.Regpat.Compile (" &
+                           To_String_Literal ("^" & Text (Pattern) & "$") &
+                           "));" & ASCII.LF);
+                     end if;
+
+                     Pattern := Next_Sibling (Pattern);
+                  end loop;
+
+                  if Patterns /= Null_Unbounded_String then
+                     Append
+                       (Output,
+                        "      declare" & ASCII.LF &
+                        "         Item : Target_Set_Description;" & ASCII.LF &
+                        "      begin" & ASCII.LF &
+                        "         Item.Name := To_Unbounded_String (" &
+                        To_String_Literal (Canonical) & ");" & ASCII.LF &
+                        To_String (Patterns) &
+                        "         Result.Targets_Sets.Append (Item);" &
+                        ASCII.LF & "      end;" & ASCII.LF);
+                  end if;
+               end;
+            end if;
+
+            Set_Node := Next_Sibling (Set_Node);
+         end loop;
+
+         DOM.Readers.Free (Reader);
+      exception
+         when others =>
+            DOM.Readers.Free (Reader);
+            raise;
+      end Read_Targetsets;
+
+   begin
+      Append
+        (Output,
+         ASCII.LF &
+         "   function Create_Targetsets_KB return GPR2.KB.Object is" &
+         ASCII.LF &
+         "      Result : Object := Create_Empty;" & ASCII.LF &
+         "   begin" & ASCII.LF);
+
+      for File of XML_Files loop
+         Read_Targetsets (File);
+      end loop;
+
+      Append
+        (Output,
+         "      Result.Is_Default := True;" & ASCII.LF &
+         "      return Result;" & ASCII.LF &
+         "   end Create_Targetsets_KB;" & ASCII.LF & ASCII.LF);
+   end Generate_Targetsets;
 
    -----------------------
    -- To_String_Literal --
@@ -144,14 +295,9 @@ function Collect_KB return Natural is
       Text_IO.Put_Line ("                  Default is current dir");
    end Help;
 
-   package String_Lists is new
-     Ada.Containers.Indefinite_Ordered_Sets (String);
-   use String_Lists;
-
    Search    : Directories.Search_Type;
    File      : Directories.Directory_Entry_Type;
    Entities  : Set;
-   XML_Files : Set;
    Schema    : Unbounded_String;
 
 begin
@@ -240,7 +386,9 @@ begin
         with "collect_kb: no xml files found in " & To_String (KB_Dir);
    end if;
 
+   Append (Output, "with GNAT.Regpat;" & ASCII.LF & ASCII.LF);
    Append (Output, "package body GPR2.KB.Embedded is" & ASCII.LF);
+   Generate_Targetsets;
    Append (Output, "begin" & ASCII.LF);
 
    if Schema /= Null_Unbounded_String then
