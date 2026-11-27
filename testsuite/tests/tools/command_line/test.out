@@ -57,6 +57,8 @@ Build control switches:
            Sources can import only from directly imported projects
  --no-object-check
            Do not check object files
+ --no-progress-bar
+           Disable progress indicators
  --no-sal-binding
            Reuse binder files when linking SALs
  --no-split-units
@@ -424,6 +426,8 @@ Build control switches:
            Sources can import only from directly imported projects
  --no-object-check
            Do not check object files
+ --no-progress-bar
+           Disable progress indicators
  --no-sal-binding
            Reuse binder files when linking SALs
  --no-split-units

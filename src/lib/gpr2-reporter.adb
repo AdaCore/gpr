@@ -140,4 +140,16 @@ package body GPR2.Reporter is
       Self.Report (Msg, Binary);
    end Report;
 
+   --------------------
+   -- Start_Activity --
+   --------------------
+
+   procedure Start_Activity
+     (Self : in out Object; Id : String; Text : String)
+   is
+      pragma Unreferenced (Id);
+   begin
+      Object'Class (Self).Report (Text);
+   end Start_Activity;
+
 end GPR2.Reporter;

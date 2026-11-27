@@ -39,6 +39,7 @@ package body GPR2.Build.Actions_Scheduler is
    use GNATCOLL.Directed_Graph;
    use GPR2.Build.Actions;
    use GPR2.Reporter;
+   use type GPR2.Message.Level_Value;
 
    package GDG renames GNATCOLL.Directed_Graph;
    package GOP renames GNATCOLL.OS.Process;
@@ -229,11 +230,16 @@ package body GPR2.Build.Actions_Scheduler is
       Context : access GPR2.Build.Actions_Scheduler.Context)
       return Collect_Status
    is
+      Defer_Output : constant Boolean := Tree_Db.Reporter.Has_Activities;
 
       function Internal return Collect_Status;
       --  Wrapper around real process used to simplify the code.
       --  If Internal returns Abort_Execution, a message is reported to
       --  the user.
+
+      procedure Report_Output;
+      --  Interactive completions precede their captured output. Other
+      --  reporters retain the existing order before post-processing.
 
       --------------
       -- Internal --
@@ -249,19 +255,8 @@ package body GPR2.Build.Actions_Scheduler is
               & "' is still running or pending. Cannot collect the job"
               & " before it finishes");
 
-         if Length (Handler.Stdout) > 0 and then Action.Display_Output then
-            Tree_Db.Reporter.Report
-              (-Handler.Stdout,
-               Level  => GPR2.Message.Important,
-               Binary => True);
-         end if;
-
-         if Length (Handler.Stderr) > 0 then
-            Tree_Db.Reporter.Report
-              (-Handler.Stderr,
-               To_Stderr => True,
-               Level     => GPR2.Message.Important,
-               Binary    => True);
+         if not Defer_Output then
+            Report_Output;
          end if;
 
          case Handler.Status is
@@ -368,8 +363,47 @@ package body GPR2.Build.Actions_Scheduler is
             return Abort_Execution;
       end Internal;
 
+      -------------------
+      -- Report_Output --
+      -------------------
+
+      procedure Report_Output is
+      begin
+         if Length (Handler.Stdout) > 0 and then Action.Display_Output then
+            Tree_Db.Reporter.Report
+              (-Handler.Stdout,
+               Level  => GPR2.Message.Important,
+               Binary => True);
+         end if;
+
+         if Length (Handler.Stderr) > 0 then
+            Tree_Db.Reporter.Report
+              (-Handler.Stderr,
+               To_Stderr => True,
+               Level     => GPR2.Message.Important,
+               Binary    => True);
+         end if;
+      end Report_Output;
+
       Result : constant Collect_Status := Internal;
+      Level  : GPR2.Message.Level_Value := GPR2.Message.End_User;
    begin
+      if Result = Abort_Execution then
+         Level := GPR2.Message.Non_Critical_Error;
+      elsif Handler.Status = Finished
+        and then (Length (Handler.Stderr) > 0
+                  or else (Action.Display_Output
+                           and then Length (Handler.Stdout) > 0))
+      then
+         Level := GPR2.Message.Warning;
+      end if;
+
+      Tree_Db.Reporter.Finish_Activity (Action.UID.Serialize, Level);
+
+      if Defer_Output then
+         Report_Output;
+      end if;
+
       if Result = Abort_Execution then
          declare
             Msg : constant String := Action.Failure_Message;
@@ -391,8 +425,9 @@ package body GPR2.Build.Actions_Scheduler is
    procedure Display
      (Action : Action_Id'Class; Tree_Db : GPR2.Build.Tree_Db.Object_Access) is
    begin
-      Tree_Db.Reporter.Report
-        (Action.Image (With_View => False, Align_Class => True));
+      Tree_Db.Reporter.Start_Activity
+        (Action.Serialize,
+         Action.Image (With_View => False, Align_Class => True));
    end Display;
 
    --------------------------
@@ -810,6 +845,10 @@ package body GPR2.Build.Actions_Scheduler is
       --  Map reserved compilation directories to their owning slots.
       --  Only the main task accesses it.
 
+      Progress_Supported : constant Boolean :=
+        Tree_Db.Reporter.Supports_Progress;
+      Previous_Total : Natural := 0;
+
       type Slot_Entry is record
          Is_Free         : Boolean := True;
          Compilation_Dir : Path_Name.Object;
@@ -889,7 +928,8 @@ package body GPR2.Build.Actions_Scheduler is
       --  directory in the script to avoid unnecessary "cd" commands.
 
       procedure Report_Progress
-        (Self : in out Object'Class; Total_Number_Of_Nodes : Natural);
+        (Self : in out Object'Class; Total_Number_Of_Nodes : Natural;
+         Report_Text : Boolean := True);
       --  Report progress of the execution based on the number of executed
       --  actions and the total number of actions to execute.
 
@@ -1057,10 +1097,7 @@ package body GPR2.Build.Actions_Scheduler is
                   Make_JS.Release_Token;
                end if;
 
-               --  Report the progress if requested
-               if Options.Show_Progress then
-                  Report_Progress (Self, Natural (Context.Nodes.Length));
-               end if;
+               Report_Progress (Self, Natural (Context.Nodes.Length));
 
                if Job_Status = Abort_Execution then
                   if Handler.Status
@@ -1217,16 +1254,28 @@ package body GPR2.Build.Actions_Scheduler is
          end if;
       end Release_Slot;
 
-      --------------------
-      -- Report_Process --
-      --------------------
+      ---------------------
+      -- Report_Progress --
+      ---------------------
 
       procedure Report_Progress
-        (Self : in out Object'Class; Total_Number_Of_Nodes : Natural) is
+        (Self : in out Object'Class; Total_Number_Of_Nodes : Natural;
+         Report_Text : Boolean := True)
+      is
       begin
-         if Nb_Executed /= Self.Previous_Progress then
-            Self.Previous_Progress := Nb_Executed;
+         if Nb_Executed = Self.Previous_Progress
+           and then (not Progress_Supported
+                     or else Total_Number_Of_Nodes = Previous_Total)
+         then
+            return;
+         end if;
 
+         if Progress_Supported then
+            Self.Tree_Db.Reporter.Update_Progress
+              (Nb_Executed, Total_Number_Of_Nodes);
+         elsif Report_Text and then Options.Show_Progress
+           and then Total_Number_Of_Nodes > 0
+         then
             declare
                Percent : constant String :=
                  Natural'Image ((Nb_Executed * 100) / Total_Number_Of_Nodes);
@@ -1241,7 +1290,12 @@ package body GPR2.Build.Actions_Scheduler is
                   & "%)...",
                   Level => GPR2.Message.Important);
             end;
+         else
+            return;
          end if;
+
+         Self.Previous_Progress := Nb_Executed;
+         Previous_Total := Total_Number_Of_Nodes;
       end Report_Progress;
 
       ------------------
@@ -1364,6 +1418,7 @@ package body GPR2.Build.Actions_Scheduler is
 
    begin
       Self.Tree_Db := Tree_Db;
+      Self.Previous_Progress := 0;
 
       if Options.Script_File.Is_Defined then
          Initialize_Script_FD (Script_FD);
@@ -1504,10 +1559,7 @@ package body GPR2.Build.Actions_Scheduler is
 
                      Status := Running;
 
-                     if Options.Show_Progress then
-                        --  Update progress report if requested
-                        Report_Progress (Self, Natural (Context.Nodes.Length));
-                     end if;
+                     Report_Progress (Self, Natural (Context.Nodes.Length));
                   else
                      if Make_JS.Is_Available then
                         Make_JS.Release_Token;
@@ -1629,17 +1681,32 @@ package body GPR2.Build.Actions_Scheduler is
             Status := Unknown;
          end loop Next_Node_Loop;
 
+         --  Include skipped actions and any nodes added during collection.
+
+         Report_Progress
+           (Self, Natural (Context.Nodes.Length), Report_Text => False);
+
          --  If End_Of_Iteration is True, wait for active actions to finish
          --  before exiting.
 
          exit when End_Of_Iteration and then Nb_Active_Actions = 0;
+
+         --  Refresh after a batch of starts or completions as well as idle
+         --  waits. The reporter limits the rate when jobs finish rapidly.
+
+         if Tree_Db.Reporter.Has_Activities then
+            Tree_Db.Reporter.Refresh_Activities;
+         end if;
 
          --  Bound the wait: a dead runner may never signal completion.
 
          select
             Collect_Signal.Wait;
          or
-            delay Runner_Check_Period;
+            delay (if Tree_Db.Reporter.Has_Activities
+                   then Duration'Min
+                     (Runner_Check_Period, GPR2.Reporter.Refresh_Period)
+                   else Runner_Check_Period);
 
             declare
                Slot : constant Natural := Dead_Runner_Slot;
@@ -1675,6 +1742,7 @@ package body GPR2.Build.Actions_Scheduler is
       end if;
 
       Stop_And_Free_Runners;
+      Tree_Db.Reporter.Finish_Activities;
 
    exception
       when others =>
@@ -1682,6 +1750,7 @@ package body GPR2.Build.Actions_Scheduler is
          --  Hooks dies with this frame.
 
          Stop_And_Free_Runners;
+         Tree_Db.Reporter.Finish_Activities;
 
          raise;
    end Internal_Execute;

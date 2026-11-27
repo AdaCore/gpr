@@ -53,6 +53,56 @@ package GPR2.Reporter is
 
    function User_Verbosity (Self : Object) return User_Verbosity_Level;
 
+   -----------------------------
+   -- Activities and progress --
+   -----------------------------
+
+   --  The below subprograms are there to support dynamic output for reporters.
+   --  By default such dynamic output is disabled. The supported dynamic
+   --  features are:
+   --  * Activities: those are actions that are currently running. Start/Finish
+   --  are called when the corresponding action starts/stops, the action id
+   --  is given as Id parameter, while Refresh Activities is called regularly
+   --  (every Refresh_Period) and allows updating the visual output of those
+   --  active actions.
+   --  * Progress: allows displaying a progress bar, with Completed/Total
+   --  being the number of actions completed compared to the total number os
+   --  scheduled actions at the moment of the call. Note that this total number
+   --  may increase during the execution process.
+
+   procedure Start_Activity
+     (Self : in out Object; Id : String; Text : String);
+   --  Announce an activity identified by Id. The default implementation
+   --  reports Text as an ordinary message. Interactive reporters may retain
+   --  it until Finish_Activity and animate it during Refresh_Activities.
+
+   procedure Finish_Activity
+     (Self  : in out Object;
+      Id    : String;
+      Level : Message.Level_Value := Message.End_User) is null;
+   --  Finish the activity with its highest diagnostic level.
+
+   procedure Finish_Activities (Self : in out Object) is null;
+   --  Finish any remaining activities, including on exceptional exit.
+
+   function Has_Activities (Self : Object) return Boolean;
+   --  Whether periodic calls to Refresh_Activities are useful.
+
+   Refresh_Period : constant Duration := 0.1;
+   --  Interval between periodic activity refreshes.
+
+   procedure Refresh_Activities (Self : in out Object) is null;
+   --  Refresh interactive activity indicators. Calls are serialized with
+   --  reporting; reporters do not need to create a task for animation.
+
+   function Supports_Progress (Self : Object) return Boolean;
+   --  Whether the reporter can display progress with its current settings.
+
+   procedure Update_Progress
+     (Self : in out Object; Completed, Total : Natural) is null;
+   --  Update processed action counts, including skipped actions. Total may
+   --  grow as new actions are discovered. Call when Supports_Progress is True.
+
    --------------------------
    -- INTERNAL SUBPROGRAMS --
    --------------------------
@@ -68,6 +118,10 @@ package GPR2.Reporter is
    --  contains "\r\n" sequences is not altered.
 
 private
+
+   function Has_Activities (Self : Object) return Boolean is (False);
+
+   function Supports_Progress (Self : Object) return Boolean is (False);
 
    function User_Verbosity (Self : Object) return User_Verbosity_Level is
      (Unset);

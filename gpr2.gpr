@@ -123,6 +123,7 @@ library project GPR2 extends "gpr2_shared.gpr" is
             "GPR2.Reporter.Console",
             "GPR2.Reporter.Holders",
             "GPR2.Reporter.Log",
+            "GPR2.Reporter.Terminal",
             "GPR2.Source_Reference",
             "GPR2.Source_Reference.Attribute",
             "GPR2.Source_Reference.Identifier",
@@ -130,6 +131,7 @@ library project GPR2 extends "gpr2_shared.gpr" is
             "GPR2.Source_Reference.Scalar_Value",
             "GPR2.Source_Reference.Text_Value",
             "GPR2.Source_Reference.Value",
+            "GPR2.Terminal",
             "GPR2.Tree_Internal",
             "GPR2.Tree_Internal.View_Builder",
             "GPR2.Unicode",
@@ -195,7 +197,7 @@ library project GPR2 extends "gpr2_shared.gpr" is
             "GPR_Parser_Support.Token_Data_Handlers",
             "GPR_Parser_Support.Types",
             "GPR_Parser_Support.Vectors");
-         for Languages use ("Ada");
+         for Languages use ("Ada", "C");
       when others =>
          for Languages use ("Ada", "C");
    end case;
