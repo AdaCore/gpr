@@ -1,0 +1,2 @@
+description: A client in the spec project must know the body's naming exception
+driver: python_script
