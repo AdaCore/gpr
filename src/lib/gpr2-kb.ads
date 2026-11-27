@@ -61,6 +61,8 @@ package GPR2.KB is
 
    Targetset_Only_Flags : constant Parsing_Flags;
    --  Flags used for loading targets definitions only
+   --  Default targetsets are prebuilt, so their XML is not parsed when
+   --  creating the default KB with these flags.
 
    Default_Location_Error : exception;
    --  Raised when default location of the knowledge base cannot be found
@@ -84,6 +86,9 @@ package GPR2.KB is
    --  If Default_KB is set, then the default knowledge base embedded in the
    --  gpr2 library is used to create the object. Otherwise, an empty knowledge
    --  base is used.
+   --  When Default_KB is set and Flags = Targetset_Only_Flags, a prebuilt
+   --  version of the default targetsets is used instead of parsing the
+   --  embedded XML. See Create_Default below.
    --  Custom_KB provides a list of additional directories to use when reading
    --  the knowledge base. If Default_KB is set, those directories will be used
    --  in conjunction with the default knowledge base, while if Default_Kb is
@@ -120,8 +125,9 @@ package GPR2.KB is
       Environment : GPR2.Environment.Object :=
                       GPR2.Environment.Process_Environment) return Object
      with Post => Create_Default'Result.Is_Defined;
-   --  Parses default contents of the knowledge base embedded
-   --  into the library.
+   --  Creates a KB from the default contents embedded into the library.
+   --  If Flags = Targetset_Only_Flags, a prebuilt version of the default
+   --  targetsets is used.
 
    function Create_Empty return Object
      with Post => Create_Empty'Result.Is_Defined;

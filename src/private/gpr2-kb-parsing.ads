@@ -30,6 +30,7 @@ private package GPR2.KB.Parsing is
    function Parse_Default_Knowledge_Base
      (Flags : Parsing_Flags;
       Environment : GPR2.Environment.Object) return Object;
-   --  Implementation of Knowledge_Base.Create_Default
+   --  Parses the embedded XML for Create_Default when
+   --  Flags /= Targetset_Only_Flags.
 
 end GPR2.KB.Parsing;
