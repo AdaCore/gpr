@@ -1,0 +1,2 @@
+description: gprclean must ignore Create_Missing_Dirs, including during dry runs
+driver: python_script

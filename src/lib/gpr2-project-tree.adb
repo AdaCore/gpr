@@ -600,13 +600,14 @@ package body GPR2.Project.Tree is
          use type GPR2.Path_Name.Object;
 
       begin
-         --  A project may request directory creation through the top-level
-         --  Create_Missing_Dirs attribute, which is equivalent to passing -p
-         --  on the command line. It can only be honored here, once the project
-         --  is loaded and its attributes are available. When set, it forces
-         --  creation of every missing artifact directory, exactly like -p.
+         --  When directory creation is enabled, the top-level
+         --  Create_Missing_Dirs attribute forces creation of every missing
+         --  artifact directory, like the builder's -p switch. Do_Nothing must
+         --  remain authoritative for tools such as gprclean.
 
-         if Tree.Root_Project.Is_Defined then
+         if Missing_Dirs /= Do_Nothing
+           and then Tree.Root_Project.Is_Defined
+         then
             declare
                Attr : constant GPR2.Project.Attribute.Object :=
                         Tree.Root_Project.Attribute (PRA.Create_Missing_Dirs);
