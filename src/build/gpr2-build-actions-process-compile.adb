@@ -365,6 +365,19 @@ package body GPR2.Build.Actions.Process.Compile is
                   Check_Exceptions_For (V, File.FD);
                end loop;
 
+               --  A spec can be used by sources in its own project while its
+               --  body belongs to an importing project. The compiler needs
+               --  that body's naming exception as well, so that with clauses
+               --  record the body's ALI filename instead of the spec's.
+               --  Keep exceptions from the visible closure first, then add
+               --  the remaining exceptions from the enclosing namespace.
+
+               for Root of Self.View.Namespace_Roots loop
+                  for V of Root.Closure (True, True, True) loop
+                     Check_Exceptions_For (V, File.FD);
+                  end loop;
+               end loop;
+
                Close (File.FD);
             end if;
 

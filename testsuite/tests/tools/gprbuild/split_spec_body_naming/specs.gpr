@@ -1,0 +1,4 @@
+project Specs is
+   for Source_Dirs use ("specs");
+   for Object_Dir use "obj-specs";
+end Specs;
