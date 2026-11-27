@@ -16,6 +16,8 @@
 --                                                                          --
 ------------------------------------------------------------------------------
 
+with "xmlada";
+
 project Collect_KB is
    Build_Dir := external ("KB_BUILD_DIR", Project'Project_Dir & "/../.build/kb");
 

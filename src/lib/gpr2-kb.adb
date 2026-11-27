@@ -20,6 +20,7 @@ with GNATCOLL.VFS;
 with GNATCOLL.VFS_Utils;
 
 with GPR2.KB.Compiler_Iterator;
+with GPR2.KB.Embedded;
 with GPR2.KB.Parsing;
 with GPR2.Message;
 
@@ -1108,8 +1109,16 @@ package body GPR2.KB is
    is
       Ret : Object;
    begin
-      Ret := Parsing.Parse_Default_Knowledge_Base
-        (Flags, Environment);
+
+      if Flags = Targetset_Only_Flags then
+         --  Default targetsets are extracted from XML when libgpr2 is built.
+         --  Use the generated Ada code to avoid XML parsing at runtime.
+         Ret := GPR2.KB.Embedded.Create_Targetsets_KB;
+      else
+         Ret := Parsing.Parse_Default_Knowledge_Base
+            (Flags, Environment);
+      end if;
+
       return Ret;
    end Create_Default;
 
