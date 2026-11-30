@@ -1,0 +1,6 @@
+relocatable base: runtime selection OK
+relocatable extended: runtime selection OK
+relocatable extended_twice: runtime selection OK
+static base: runtime selection OK
+static extended: runtime selection OK
+static extended_twice: runtime selection OK
