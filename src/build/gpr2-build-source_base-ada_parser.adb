@@ -41,6 +41,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
          Tok_Par_Open,
          Tok_Delimiter,
          Tok_Number,
+         Tok_Character,
          Tok_String,
          Tok_Whitespace,
          Tok_Comment);
@@ -384,8 +385,21 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             when '.' => Tok := (Tok_Dot, First, First);
             when ';' => Tok := (Tok_Semicolon, First, First);
 
-            when ')' | '&' | ''' | '|' =>
+            when ')' | '&' | '|' =>
                Tok := (Tok_Delimiter, First, First);
+
+            when ''' =>
+               --  Keep "'(" as punctuation: it may start a qualified
+               --  expression, such as Character'('c').
+
+               if Last - First >= 2
+                 and then S (First + 1) /= '('
+                 and then S (First + 2) = '''
+               then
+                  Tok := (Tok_Character, First, First + 2);
+               else
+                  Tok := (Tok_Delimiter, First, First);
+               end if;
 
             when others =>
                Tok := (Tok_Failure, First, First);

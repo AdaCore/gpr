@@ -2,6 +2,14 @@
 Loading files-to-parse/function.adb
 Unit name: MY_FUNCTION
 
+===== FILE generic_characters.ads=====
+Loading files-to-parse/generic_characters.ads
+Unit name: CHARACTER_DEFAULTS
+
+===== FILE generic_qualified_character.ads=====
+Loading files-to-parse/generic_qualified_character.ads
+Unit name: QUALIFIED_CHARACTER_DEFAULT
+
 ===== FILE generics_function.ads=====
 Loading files-to-parse/generics_function.ads
 Unit name: MY_GENERIC_FUNCTION
