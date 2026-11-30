@@ -403,9 +403,10 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
       else
 
          --  If at least one imported library is shared, gnatbind must also be
-         --  called with the -shared flag.
+         --  called with the -shared flag. Use the closure to include imports
+         --  inherited from extended projects.
 
-         for Imported_View of Self.Ctxt.Imports (Recursive => True) loop
+         for Imported_View of Self.Ctxt.Closure loop
             if Imported_View.Is_Library
               and then Imported_View.Is_Shared_Library
             then
