@@ -1,0 +1,7 @@
+regular: installed library loads with absolute adalib
+standalone: installed library loads with absolute adalib
+encapsulated: adalib remains absolute
+disabled: RPATH control respected
+manual: RPATH control respected
+no-run-path: RPATH control respected
+executable: adalib is absolute in RPATH, -L and -rpath-link

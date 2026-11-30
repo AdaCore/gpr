@@ -1,5 +1,5 @@
 --
---  Copyright (C) 2024-2025, AdaCore
+--  Copyright (C) 2024-2026, AdaCore
 --
 --  SPDX-License-Identifier: Apache-2.0 WITH LLVM-Exception
 --
@@ -134,6 +134,10 @@ package body GPR2.Build.Actions.Process.Link is
       Rpath        : Unbounded_String;
       Rpath_Origin : constant GPR2.Project.Attribute.Object :=
                        Self.Ctxt.Attribute (PRA.Run_Path_Origin);
+      Runtime_Dir  : constant Path_Name.Object :=
+        (if Self.Ctxt.Tree.Has_Runtime_Project
+         then Self.Ctxt.Tree.Runtime_Project.Object_Directory
+         else Path_Name.Undefined);
 
       --------------
       -- Add_Attr --
@@ -272,6 +276,7 @@ package body GPR2.Build.Actions.Process.Link is
       ------------------
 
       procedure Append_Rpath (Path : Path_Name.Object) is
+         use type Path_Name.Object;
       begin
          if Length (Rpath) /= 0 then
             --  ??? hard coded value: ok for now since this is not
@@ -280,7 +285,10 @@ package body GPR2.Build.Actions.Process.Link is
             Append (Rpath, ':');
          end if;
 
-         if Rpath_Origin.Is_Defined then
+         --  Keep the toolchain's runtime path absolute when a project is
+         --  relocated, including paths collected from the linker's -L options.
+
+         if Rpath_Origin.Is_Defined and then Path /= Runtime_Dir then
             --  ??? This processing is unix-oriented with unix
             --  path and directory delimiters. This is somewhat
             --  expected since this mechanism is not available on
