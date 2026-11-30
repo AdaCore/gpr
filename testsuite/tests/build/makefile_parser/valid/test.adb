@@ -100,6 +100,29 @@ function Test return Integer is
                              "\\" & Path_Prefix & "titi" & Path_Separator
                              & "tata" & Path_Separator & "tutu"
                              & Path_Separator & "ddd.c";
+
+   procedure Check_Escaped_Filename
+     (Fixture, Object_Name, Source_Name : Filename_Type);
+   --  Check that Makefile quoting preserves target and prerequisite names
+
+   ----------------------------
+   -- Check_Escaped_Filename --
+   ----------------------------
+
+   procedure Check_Escaped_Filename
+     (Fixture, Object_Name, Source_Name : Filename_Type)
+   is
+      Deps : GPR2.Containers.Filename_Set;
+   begin
+      Assert
+        (GPR2.Build.Makefile_Parser.Dependencies
+           (GPR2.Path_Name.Create_File (Fixture, Directory),
+            GPR2.Path_Name.Create_File (Object_Name, Directory),
+            Deps),
+         "Parsing " & String (Fixture));
+      Assert (Integer (Deps.Length), 1, "Exactly one dependency");
+      Assert (Deps.Contains (Source_Name), "Contains " & String (Source_Name));
+   end Check_Escaped_Filename;
 begin
    Put_Line ("Step 1 - Test 5.04a1 format");
    All_Deps.Clear;
@@ -255,6 +278,12 @@ begin
       Assert
         (All_Deps.Contains (DepsSpaceA_C), "contains "
          & String (DepsSpaceA_C));
+   end if;
+
+   Check_Escaped_Filename ("dollar.d", "src foo$@.o", "src foo$@.c");
+   if not Is_Windows_Host then
+      Check_Escaped_Filename ("backslash.d", "src\""bar.o", "src\""bar.c");
+      Check_Escaped_Filename ("leading_backslash.d", "leading.o", "\""bar.c");
    end if;
 
    return Report;
