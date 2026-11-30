@@ -1,0 +1,36 @@
+library project Library is
+   type Rpath_Mode is ("default", "disabled", "manual", "no-run-path");
+   Mode : Rpath_Mode := external ("RPATH_MODE", "default");
+   type Library_Style is ("regular", "standalone", "encapsulated");
+   Style : Library_Style := external ("LIBRARY_STYLE", "regular");
+
+   for Languages use ("Ada");
+   for Source_Dirs use ("src");
+   for Object_Dir use "build/" & Style & "/" & Mode & "/obj";
+   for Library_Dir use "build/" & Style & "/" & Mode & "/lib";
+   for Library_Name use "hello";
+   for Library_Kind use "dynamic";
+
+   case Style is
+      when "standalone" | "encapsulated" =>
+         for Library_Interface use ("Hello");
+         case Style is
+            when "encapsulated" =>
+               for Library_Standalone use "encapsulated";
+            when others =>
+               null;
+         end case;
+      when "regular" =>
+         null;
+   end case;
+
+   case Mode is
+      when "disabled" =>
+         for Run_Path_Option use ();
+      when "manual" =>
+         for Run_Path_Option use ();
+         for Library_Options use ("-Wl,-rpath,$ORIGIN/manual");
+      when others =>
+         null;
+   end case;
+end Library;
