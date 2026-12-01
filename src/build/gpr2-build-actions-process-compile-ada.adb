@@ -1110,19 +1110,23 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          if not Self.On_ALI_Updated then
             return False;
          end if;
+
+         --  Check if the dependencies of the just compiled unit are allowed
+         --  (direct import if --no-indirect-import is specified, or part of
+         --  the interface if the owning view is a standalone library). Use the
+         --  actual imports from the ALI: source parsing stops at preprocessing
+         --  constructs and cannot provide the complete list of imports.
+
+         for Unit of Self.Withed_Units (Explicit_Only => True) loop
+            CU := Self.Ctxt.Namespace_Roots.First_Element.Unit (Unit);
+
+            if CU.Is_Defined then
+               Result := Self.Can_Unit_Be_Imported (CU) and then Result;
+            end if;
+         end loop;
+
+         return Result;
       end if;
-
-      --  Check if the dependencies of the just compiled unit are allowed
-      --  (direct import if --no-indirect-import is specified, or part of
-      --  the interface if the owning view is a standalone library.
-
-      for Unit of Self.CU.Known_Dependencies loop
-         CU := Self.Ctxt.Namespace_Roots.First_Element.Unit (Unit);
-
-         if CU.Is_Defined then
-            Result := Self.Can_Unit_Be_Imported (CU) and then Result;
-         end if;
-      end loop;
 
       return Result;
    end Post_Execution;
