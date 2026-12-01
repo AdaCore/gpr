@@ -14,12 +14,18 @@ with GNAT.Byte_Order_Mark;
 
 with GNATCOLL.Iconv;
 with GNATCOLL.Mmap;
+with GNATCOLL.Traces;
 
 with GPR2.Build.Unit_Info;
 with GPR2.Log;
 with GPR2.Containers;
 
 package body GPR2.Build.Source_Base.Ada_Parser is
+
+   package GT renames GNATCOLL.Traces;
+
+   Traces : constant GT.Trace_Handle :=
+     GT.Create ("GPR.BUILD.ADA_PARSER", GT.Off);
 
    package Lexer is
 
@@ -614,9 +620,9 @@ package body GPR2.Build.Source_Base.Ada_Parser is
       ------------------------
 
       procedure Log_Error_Internal (Message : String) is
-         pragma Unreferenced (Message);
       begin
          Has_Error := True;
+         GT.Trace (Traces, Message);
       end Log_Error_Internal;
 
       -------------
