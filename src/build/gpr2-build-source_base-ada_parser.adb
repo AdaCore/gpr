@@ -27,6 +27,10 @@ package body GPR2.Build.Source_Base.Ada_Parser is
    Traces : constant GT.Trace_Handle :=
      GT.Create ("GPR.BUILD.ADA_PARSER", GT.Off);
 
+   Preprocessing_Required : exception;
+   --  To raise when the source contains unpreprocessed text, which prevents
+   --  the parsing of imported units.
+
    package Lexer is
 
       --  Scan syntax directly from Latin-1 or UTF-8 bytes
@@ -34,6 +38,8 @@ package body GPR2.Build.Source_Base.Ada_Parser is
       type Token_Kind is
         (Tok_Termination,
          Tok_Failure,
+         Tok_Prep_Symbol,
+         Tok_Prep_Directive,
          Tok_Identifier,
          Tok_With,
          Tok_Limited,
@@ -407,6 +413,44 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                   Tok := (Tok_Delimiter, First, First);
                end if;
 
+            when '$' =>
+               Idx := First + 1;
+               while Idx <= Last and then S (Idx) in Alphanumeric loop
+                  Idx := Idx + 1;
+               end loop;
+
+               Tok := (Tok_Prep_Symbol, First, Idx - 1);
+
+            when '#' =>
+               --  A directive starts at the first nonblank position on a
+               --  line. A '#' elsewhere may belong to a based literal.
+
+               Idx := First;
+               while Idx > S'First
+                 and then S (Idx - 1) in ' ' | ASCII.HT
+               loop
+                  --  Go back in the buffer to take whitespaces
+                  Idx := Idx - 1;
+               end loop;
+
+               --  Check whether '#' is the first nonblank character on the
+               --  line. Otherwise, it is not a preprocessing directive.
+
+               if Idx = S'First
+                 or else S (Idx - 1) in ASCII.LF | ASCII.CR
+               then
+                  Idx := First + 1;
+                  while Idx <= Last
+                    and then S (Idx) not in ASCII.LF .. ASCII.CR
+                  loop
+                     Idx := Idx + 1;
+                  end loop;
+
+                  Tok := (Tok_Prep_Directive, First, Idx - 1);
+               else
+                  Tok := (Tok_Failure, First, First);
+               end if;
+
             when others =>
                Tok := (Tok_Failure, First, First);
          end case;
@@ -646,8 +690,10 @@ package body GPR2.Build.Source_Base.Ada_Parser is
       -----------
 
       procedure Parse (Source : String; UTF8 : Boolean) is
-         Buffer : String renames Source;
-         State  : Lexer.State;
+         Buffer             : String renames Source;
+         State              : Lexer.State;
+         Unit_Keyword_Found : Boolean := False;
+         Is_Subunit         : Boolean := False;
 
          type Name_Array is
            array (Positive range <>) of access constant String;
@@ -666,6 +712,10 @@ package body GPR2.Build.Source_Base.Ada_Parser is
          function Text (T : Token) return String
          is (To_Lower_ASCII
                (Buffer (T.Text_First .. T.Text_Last)));
+
+         procedure Next_Token (T : out Token);
+         --  Calls Lexer.Next_Token but raises a Preprocessing_Required
+         --  exception when preprocessing is encountered.
 
          function Name_Without_Whitespaces
            (First_Idx, Last_Idx : Natural;
@@ -820,6 +870,19 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             return Result (1 .. Len);
          end Name_Without_Whitespaces;
 
+         ----------------
+         -- Next_Token --
+         ----------------
+
+         procedure Next_Token (T : out Token) is
+         begin
+            Lexer.Next_Token (State, Buffer, T);
+
+            if T.Kind in Tok_Prep_Directive | Tok_Prep_Symbol then
+               raise Preprocessing_Required;
+            end if;
+         end Next_Token;
+
          ------------------------------------
          -- Parse_Library_Item_And_Subunit --
          ------------------------------------
@@ -842,6 +905,8 @@ package body GPR2.Build.Source_Base.Ada_Parser is
 
             procedure Parse_Separate is
             begin
+               Is_Subunit := True;
+
                if not Skip_Until ((1 => Tok_Par_Open), T) then
                   Log_Error_Internal
                     ("no opening parenthesis after the 'separate' keyword");
@@ -986,6 +1051,8 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             end Skip_Generic;
 
          begin
+            Unit_Keyword_Found := True;
+
             if T.Kind = Tok_Identifier and then Text (T) = Generic_Name then
                Skip_Generic;
                Generic_Unit := True;
@@ -1031,7 +1098,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             Whitespaces.Clear;
 
             while Has_Next (State) loop
-               Next_Token (State, Buffer, T);
+               Next_Token (T);
 
                if T.Kind in Tok_Whitespace | Tok_Comment then
                   Whitespaces.Append (T);
@@ -1113,7 +1180,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             Expected : Boolean    := True) return Boolean is
          begin
             while Has_Next (State) loop
-               Next_Token (State, Buffer, T);
+               Next_Token (T);
 
                for K of Kinds loop
                   if K = T.Kind then
@@ -1201,6 +1268,50 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                end if;
             end;
          end loop;
+      exception
+         when Preprocessing_Required =>
+            --  Code containing pre-processing directives cannot be reliably
+            --  parsed. However, we still need to detect if the unit
+            --  is a subunit or an independent one: a fresh build
+            --  cannot rely on ALI files, and we need to create one compilation
+            --  action for each unit, but not for subunits. Thus, a limitation
+            --  that was already present in gprbuild1 is that we look for the
+            --  first unit keyword without evaluating preprocessing conditions
+            --  or expanding symbols.
+
+            while not Unit_Keyword_Found and then Has_Next (State) loop
+               declare
+                  T : Token;
+               begin
+                  Lexer.Next_Token (State, Buffer, T);
+
+                  Unit_Keyword_Found := T.Kind = Tok_Package
+                    or else
+                      (T.Kind = Tok_Identifier
+                       and then Text (T) in Procedure_Name | Function_Name
+                                           | Generic_Name | Separate_Name);
+                  Is_Subunit := T.Kind = Tok_Identifier
+                    and then Text (T) = Separate_Name;
+               end;
+            end loop;
+
+            --  If no unit keyword has been found, do not modify the data unit
+
+            if Unit_Keyword_Found and then Data.Has_Unit_At (No_Index) then
+               declare
+                  Name : constant String := String (Data.Unit.Full_Name);
+                  Parent : constant String := GPR2.Path_Name.Base_Name (Name);
+               begin
+                  if Is_Subunit then
+                     if Parent /= Name then
+                        Unit_Name
+                        (Name (Parent'Length + 2 .. Name'Last), Parent, False);
+                     end if;
+                  else
+                     Unit_Name (Name, "", False);
+                  end if;
+               end;
+            end if;
       end Parse;
 
       --------------

@@ -1,0 +1,77 @@
+=== preprocessed/child_symbol (example.adb) ===
+ 0 S_BODY EXAMPLE
+with Ada
+with Ada.Text_IO
+
+=== preprocessed/comma_symbol (example.adb) ===
+ 0 S_BODY EXAMPLE
+with Ada
+with Ada.Text_IO
+
+=== preprocessed/conditional (example.adb) ===
+ 0 S_BODY EXAMPLE
+
+=== preprocessed/generic_formal (example.ads) ===
+ 0 S_SPEC EXAMPLE
+with Ada
+with Ada.Text_IO
+
+=== preprocessed/indented (example.adb) ===
+ 0 S_BODY EXAMPLE
+with Ada
+with Ada.Text_IO
+
+=== preprocessed/separate (parent-call.adb) ===
+ 0 S_SEPARATE PARENT.CALL
+with Ada
+with Ada.Text_IO
+
+=== preprocessed/separate (parent.adb) ===
+ 0 S_BODY PARENT
+
+=== preprocessed/separate_parent_symbol (parent-call.adb) ===
+ 0 S_SEPARATE PARENT.CALL
+
+=== preprocessed/separate_parent_symbol (parent.adb) ===
+ 0 S_BODY PARENT
+
+=== preprocessed/unit_symbol (example.adb) ===
+ 0 S_BODY EXAMPLE
+
+=== preprocessed/with_symbol (example.adb) ===
+ 0 S_BODY EXAMPLE
+
+=== plain/based_literal (example.adb) ===
+ 0 S_BODY EXAMPLE
+
+=== plain/body_preprocessing (example.adb) ===
+ 0 S_BODY EXAMPLE
+with Ada
+with Ada.Text_IO
+
+=== plain/character (example.adb) ===
+ 0 S_BODY EXAMPLE
+
+=== plain/comment_case (example.adb) ===
+ 0 S_BODY EXAMPLE
+
+=== plain/dollar_string (example.adb) ===
+ 0 S_BODY EXAMPLE
+
+=== plain/generic_dollar (example.ads) ===
+ 0 S_SPEC EXAMPLE
+
+=== plain/generic_hash (example.ads) ===
+ 0 S_SPEC EXAMPLE
+
+=== plain/string (example.adb) ===
+ 0 S_BODY EXAMPLE
+
+=== plain/with_import (example.adb) ===
+ 0 S_BODY EXAMPLE
+with Ada
+with Ada.Text_IO
+
+=== indexed/indexed.gpr (multi.ada) ===
+ 1 S_SPEC INDEXED
+ 2 S_BODY INDEXED

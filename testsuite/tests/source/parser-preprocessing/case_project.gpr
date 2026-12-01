@@ -1,0 +1,4 @@
+project Case_Project is
+   for Languages use ("Ada");
+   for Source_Dirs use (external ("SOURCE_DIR"));
+end Case_Project;

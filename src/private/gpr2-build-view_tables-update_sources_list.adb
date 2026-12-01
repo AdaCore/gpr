@@ -1461,6 +1461,18 @@ package body Update_Sources_List is
                --  krunched names, separates and No_Body when requested.
 
                if Data.Tree_Db.Source_Option >= Sources_Units then
+                  --  Sources containing preprocessing directives may have
+                  --  replaced the unit name. In that case, we keep the
+                  --  unit name from naming and refine whether the unit is a
+                  --  body or a subunit. Imports parsed before preprocessing
+                  --  are also retained.
+
+                  Source.Update_Unit
+                    (Unit_Info.Create
+                       (Unit_Name => Unit_Name,
+                        Index     => No_Index,
+                        Kind      => Kind));
+
                   Build.Source_Base.Ada_Parser.Compute
                     (File_Reader      => Context.Tree.File_Reader,
                      Data             => Source,

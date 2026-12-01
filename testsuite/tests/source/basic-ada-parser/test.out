@@ -6,6 +6,10 @@ Unit name: MY_FUNCTION
 Loading files-to-parse/generic_characters.ads
 Unit name: CHARACTER_DEFAULTS
 
+===== FILE generic_numeric_literals.ads=====
+Loading files-to-parse/generic_numeric_literals.ads
+Unit name: NUMERIC_DEFAULTS
+
 ===== FILE generic_qualified_character.ads=====
 Loading files-to-parse/generic_qualified_character.ads
 Unit name: QUALIFIED_CHARACTER_DEFAULT
