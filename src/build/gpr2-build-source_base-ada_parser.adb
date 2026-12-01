@@ -402,6 +402,12 @@ package body GPR2.Build.Source_Base.Ada_Parser is
 
    subtype Token_Vector is Token_Vectors.Vector;
 
+   procedure Parse_Context_Clauses
+     (Buffer           : String;
+      Data             : in out Source_Base.Object'Class;
+      Get_Withed_Units : Boolean;
+      Success          : out Boolean);
+
    -------------
    -- Compute --
    -------------
@@ -412,159 +418,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
       Get_Withed_Units : Boolean;
       Success          : out Boolean)
    is
-      U_Withed : Containers.Name_Set;
-      W_Found  : Containers.Name_Set;
-
-      Parsed   : Boolean := False;
-      --  True when a parser callback updates Data
-
-      procedure No_Body_CB;
-
-      procedure Parse_Buffer (Buffer : String);
-
-      procedure Register
-        (Name         : String;
-         Parents_Only : Boolean := False);
-      --  Register Name and its parents
-
-      procedure Unit_Name_CB
-        (Unit_Name     : String;
-         Separate_From : String;
-         Generic_Unit  : Boolean);
-      --  Update Data's unit and its dependencies
-
-      procedure With_Clause_CB
-        (Unit_Name  : String;
-         Is_Limited : Boolean);
-      --  Collect dependencies for Unit_Name_CB
-
-      ----------------
-      -- No_Body_CB --
-      ----------------
-
-      procedure No_Body_CB is
-      begin
-         Data.Update_Unit
-           (Unit_Info.Create
-              (Unit_Name => No_Name,
-               Index     => No_Index,
-               Kind      => S_No_Body,
-               Parsed    => True));
-         Data.Kind := S_No_Body;
-         Parsed    := True;
-      end No_Body_CB;
-
-      ------------------
-      -- Parse_Buffer --
-      ------------------
-
-      procedure Parse_Buffer (Buffer : String) is
-      begin
-         Parse_Context_Clauses
-           (Buffer         => Buffer,
-            Log_Error      => null, --  Ignore parsing errors for now
-            With_Clause_CB => (if Get_Withed_Units
-                               then With_Clause_CB'Access
-                               else null),
-            Unit_Name_CB   => Unit_Name_CB'Access,
-            No_Body_CB     => No_Body_CB'Access);
-      end Parse_Buffer;
-
-      --------------
-      -- Register --
-      --------------
-
-      procedure Register
-        (Name         : String;
-         Parents_Only : Boolean := False)
-      is
-         N        : constant Name_Type := Name_Type (Name);
-         B_Name   : constant String    :=
-                      GPR2.Path_Name.Base_Name (Name);
-         Position : Containers.Name_Type_Set.Cursor;
-         Inserted : Boolean;
-
-      begin
-         if not Parents_Only then
-            W_Found.Insert (N, Position, Inserted);
-
-            if Inserted then
-               U_Withed.Insert (N);
-            end if;
-         end if;
-
-         if B_Name /= Name then
-            Register (B_Name);
-         end if;
-      end Register;
-
-      ------------------
-      -- Unit_Name_CB --
-      ------------------
-
-      procedure Unit_Name_CB
-        (Unit_Name     : String;
-         Separate_From : String;
-         Generic_Unit  : Boolean)
-      is
-         pragma Unreferenced (Generic_Unit);
-      begin
-
-         --  Refine the kind inferred from naming: body or separate
-
-         if Separate_From /= "" then
-            Data.Kind := S_Separate;
-         elsif Data.Kind = S_Separate then
-            Data.Kind := S_Body;
-         end if;
-
-         if Separate_From = "" then
-            --  Make parent units visible for child units
-
-            Register (Unit_Name, True);
-         end if;
-
-         declare
-            U_Name : constant Name_Type :=
-                       (if Separate_From'Length > 0
-                        then Name_Type (Separate_From)
-                        else Name_Type (Unit_Name));
-            Sep_Name : constant Optional_Name_Type :=
-                         (if Separate_From'Length > 0
-                          then Optional_Name_Type (Unit_Name)
-                          else "");
-
-            CU       : constant Unit_Info.Object :=
-                         Unit_Info.Create
-                           (Unit_Name     => U_Name,
-                            Index         => No_Index,
-                            Kind          => Data.Kind,
-                            Separate_Name => Sep_Name,
-                            Dependencies  => U_Withed,
-                            Parsed        => True);
-
-         begin
-            --  Replace the unit inferred from naming with the parsed unit
-
-            Data.Update_Unit (CU);
-
-            Parsed := True;
-         end;
-
-      end Unit_Name_CB;
-
-      --------------------
-      -- With_Clause_CB --
-      --------------------
-
-      procedure With_Clause_CB
-        (Unit_Name  : String;
-         Is_Limited : Boolean)
-      is
-         pragma Unreferenced (Is_Limited);
-      begin
-         Register (Unit_Name);
-      end With_Clause_CB;
+      Parsed : Boolean := False;
 
       use type GPR2.File_Readers.File_Reader_Reference;
       use type GPR2.File_Readers.Text_Access;
@@ -592,7 +446,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                --  Actual encoding used in this buffer will be handled by
                --  Parse_Context_Clauses, no need to try a translation right
                --  here, and pass the raw buffer directly.
-               Parse_Buffer (Buffer);
+               Parse_Context_Clauses (Buffer, Data, Get_Withed_Units, Parsed);
             end;
 
             GNATCOLL.Mmap.Free (Region);
@@ -623,10 +477,11 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             if not Diags.Has_Error and then Contents.Buffer /= null then
                --  Ensure the BOM is included so that Parse_Context_Clauses
                --  properly reads it and treat the source as utf-8 encoded
-               Parse_Buffer
+               Parse_Context_Clauses
                  (Ada.Strings.UTF_Encoding.Wide_Wide_Strings.Encode
                     (Contents.Buffer (Contents.First .. Contents.Last),
-                     Output_BOM => True));
+                     Output_BOM => True),
+                  Data, Get_Withed_Units, Parsed);
             end if;
 
             GPR2.File_Readers.Free (Contents.Buffer);
@@ -657,15 +512,35 @@ package body GPR2.Build.Source_Base.Ada_Parser is
    ---------------------------
 
    procedure Parse_Context_Clauses
-     (Buffer         : String;
-      Log_Error      : access procedure (Message : String);
-      With_Clause_CB : access procedure (Unit_Name  : String;
-                                         Is_Limited : Boolean) := null;
-      Unit_Name_CB   : access procedure (Unit_Name     : String;
-                                         Separate_From : String;
-                                         Generic_Unit  : Boolean) := null;
-      No_Body_CB     : access procedure := null)
+     (Buffer           : String;
+      Data             : in out Source_Base.Object'Class;
+      Get_Withed_Units : Boolean;
+      Success          : out Boolean)
    is
+      U_Withed : Containers.Name_Set;
+      W_Found  : Containers.Name_Set;
+
+      Parsed   : Boolean := False;
+      --  True when parsing updates Data
+
+      procedure No_Body;
+
+      procedure Register
+        (Name         : String;
+         Parents_Only : Boolean := False);
+      --  Register Name and its parents
+
+      procedure Unit_Name
+        (Unit_Name     : String;
+         Separate_From : String;
+         Generic_Unit  : Boolean);
+      --  Update Data's unit and its dependencies
+
+      procedure With_Clause
+        (Unit_Name  : String;
+         Is_Limited : Boolean);
+      --  Collect dependencies for Unit_Name
+
       Has_Error : Boolean := False;
 
       function Decode_UTF
@@ -725,13 +600,26 @@ package body GPR2.Build.Source_Base.Ada_Parser is
       ------------------------
 
       procedure Log_Error_Internal (Message : String) is
+         pragma Unreferenced (Message);
       begin
          Has_Error := True;
-
-         if Log_Error /= null then
-            Log_Error (Message);
-         end if;
       end Log_Error_Internal;
+
+      -------------
+      -- No_Body --
+      -------------
+
+      procedure No_Body is
+      begin
+         Data.Update_Unit
+           (Unit_Info.Create
+              (Unit_Name => No_Name,
+               Index     => No_Index,
+               Kind      => S_No_Body,
+               Parsed    => True));
+         Data.Kind := S_No_Body;
+         Parsed    := True;
+      end No_Body;
 
       -----------
       -- Parse --
@@ -777,7 +665,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
 
          procedure Parse_Library_Item_And_Subunit
            with Pre => Parse_Library_Item_And_Subunit_Pre_Cond;
-         --  Report the unit name and any subunit parent through Unit_Name_CB
+         --  Report the unit name and any subunit parent through Unit_Name
 
          function Parse_Static_Name
            (T           : in out Token;
@@ -992,7 +880,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                   Unit_Last  : constant Natural  :=
                                  Parse_Static_Name (T, Whitespaces);
                begin
-                  Unit_Name_CB
+                  Unit_Name
                     (Unit_Name     =>
                        Name_Without_Whitespaces
                          (Unit_First, Unit_Last, Whitespaces),
@@ -1175,8 +1063,8 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                First := T.Text_First;
                Last  := Parse_Static_Name (T, Whitespaces);
 
-               if With_Clause_CB /= null then
-                  With_Clause_CB
+               if Get_Withed_Units then
+                  With_Clause
                     (Name_Without_Whitespaces (First, Last, Whitespaces),
                      Is_Limited);
                end if;
@@ -1259,7 +1147,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                end if;
 
                if T.Kind in Tok_With | Tok_Limited then
-                  if With_Clause_CB /= null then
+                  if Get_Withed_Units then
                      Parse_With_Clause;
 
                   elsif not Skip_Until ((1 => Tok_Semicolon), T) then
@@ -1286,9 +1174,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                      exit;
 
                   elsif Text (T) = No_Body_Name then
-                     if No_Body_CB /= null then
-                        No_Body_CB.all;
-                     end if;
+                     No_Body;
 
                      exit;
                   end if;
@@ -1297,6 +1183,101 @@ package body GPR2.Build.Source_Base.Ada_Parser is
          end loop;
       end Parse;
 
+      --------------
+      -- Register --
+      --------------
+
+      procedure Register
+        (Name         : String;
+         Parents_Only : Boolean := False)
+      is
+         N        : constant Name_Type := Name_Type (Name);
+         B_Name   : constant String    :=
+                      GPR2.Path_Name.Base_Name (Name);
+         Position : Containers.Name_Type_Set.Cursor;
+         Inserted : Boolean;
+
+      begin
+         if not Parents_Only then
+            W_Found.Insert (N, Position, Inserted);
+
+            if Inserted then
+               U_Withed.Insert (N);
+            end if;
+         end if;
+
+         if B_Name /= Name then
+            Register (B_Name);
+         end if;
+      end Register;
+
+      ---------------
+      -- Unit_Name --
+      ---------------
+
+      procedure Unit_Name
+        (Unit_Name     : String;
+         Separate_From : String;
+         Generic_Unit  : Boolean)
+      is
+         pragma Unreferenced (Generic_Unit);
+      begin
+
+         --  Refine the kind inferred from naming: body or separate
+
+         if Separate_From /= "" then
+            Data.Kind := S_Separate;
+         elsif Data.Kind = S_Separate then
+            Data.Kind := S_Body;
+         end if;
+
+         if Separate_From = "" then
+            --  Make parent units visible for child units
+
+            Register (Unit_Name, True);
+         end if;
+
+         declare
+            U_Name : constant Name_Type :=
+                       (if Separate_From'Length > 0
+                        then Name_Type (Separate_From)
+                        else Name_Type (Unit_Name));
+            Sep_Name : constant Optional_Name_Type :=
+                         (if Separate_From'Length > 0
+                          then Optional_Name_Type (Unit_Name)
+                          else "");
+
+            CU       : constant Unit_Info.Object :=
+                         Unit_Info.Create
+                           (Unit_Name     => U_Name,
+                            Index         => No_Index,
+                            Kind          => Data.Kind,
+                            Separate_Name => Sep_Name,
+                            Dependencies  => U_Withed,
+                            Parsed        => True);
+
+         begin
+            --  Replace the unit inferred from naming with the parsed unit
+
+            Data.Update_Unit (CU);
+
+            Parsed := True;
+         end;
+
+      end Unit_Name;
+
+      -----------------
+      -- With_Clause --
+      -----------------
+
+      procedure With_Clause
+        (Unit_Name  : String;
+         Is_Limited : Boolean)
+      is
+         pragma Unreferenced (Is_Limited);
+      begin
+         Register (Unit_Name);
+      end With_Clause;
    begin
       declare
          use GNAT.Byte_Order_Mark;
@@ -1311,7 +1292,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
          --  the other hand require a conversion before being parsed.
          --
          --  For sources with no BOM we expect latin-1 here and the identifiers
-         --  will be translated to utf-8 before the corresponding callback is
+         --  will be translated to utf-8 before the corresponding subprogram is
          --  called.
 
          case BOM is
@@ -1332,11 +1313,14 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                Log_Error_Internal ("unsupported source encoding");
          end case;
       end;
+
+      Success := Parsed;
    exception
       when E : others =>
          Log_Error_Internal
            ("exception while parsing" & ASCII.LF
             & Ada.Exceptions.Exception_Information (E));
+         Success := Parsed;
    end Parse_Context_Clauses;
 
 end GPR2.Build.Source_Base.Ada_Parser;

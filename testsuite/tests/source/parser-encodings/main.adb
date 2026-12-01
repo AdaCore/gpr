@@ -1,6 +1,4 @@
 with Ada.Command_Line;
-with Ada.Directories;
-with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
 
 with GPR2.Build.Compilation_Unit;
@@ -19,70 +17,7 @@ procedure Main is
    use Ada.Text_IO;
    use GPR2;
 
-   function Read_Bytes (Filename : String) return String;
-
    procedure Check_Case (Mode, Filename : String);
-
-   procedure On_Error (Message : String);
-   procedure On_Unit
-     (Unit_Name : String; Separate_From : String; Generic_Unit : Boolean);
-   procedure On_With (Unit_Name : String; Is_Limited : Boolean);
-
-   --------------
-   -- On_Error --
-   --------------
-
-   procedure On_Error (Message : String) is
-      pragma Unreferenced (Message);
-   begin
-      Put_Line ("ERROR");
-   end On_Error;
-
-   -------------
-   -- On_Unit --
-   -------------
-
-   procedure On_Unit
-     (Unit_Name : String; Separate_From : String; Generic_Unit : Boolean)
-   is
-      pragma Unreferenced (Generic_Unit);
-   begin
-      Put_Line ("unit=" & Unit_Name);
-      if Separate_From /= "" then
-         Put_Line ("parent=" & Separate_From);
-      end if;
-   end On_Unit;
-
-   -------------
-   -- On_With --
-   -------------
-
-   procedure On_With (Unit_Name : String; Is_Limited : Boolean) is
-      pragma Unreferenced (Is_Limited);
-   begin
-      Put_Line ("with=" & Unit_Name);
-   end On_With;
-
-   ----------------
-   -- Read_Bytes --
-   ----------------
-
-   function Read_Bytes (Filename : String) return String is
-      use Ada.Streams, Ada.Streams.Stream_IO;
-      Size   : constant Natural := Natural (Ada.Directories.Size (Filename));
-      File   : Ada.Streams.Stream_IO.File_Type;
-      Raw    : Stream_Element_Array (1 .. Stream_Element_Offset (Size));
-      Last   : Stream_Element_Offset;
-      Buffer : String (1 .. Size);
-   begin
-      Open (File, In_File, Filename);
-      Read (File, Raw, Last);
-      Close (File);
-      for J in 1 .. Last loop
-         Buffer (Natural (J)) := Character'Val (Raw (J));
-      end loop;
-      return Buffer (1 .. Natural (Last));
-   end Read_Bytes;
 
    ----------------
    -- Check_Case --
@@ -113,14 +48,6 @@ procedure Main is
                   Put_Line ("unit=" & String (Unit.Name));
                end;
             end loop;
-         end;
-      elsif Mode = "callback" then
-         declare
-            Bytes : constant String := Read_Bytes (Filename);
-            Slice : String (9 .. Bytes'Length + 8) := Bytes;
-         begin
-            Build.Source_Base.Ada_Parser.Parse_Context_Clauses
-              (Slice, On_Error'Access, On_With'Access, On_Unit'Access);
          end;
       else
          declare

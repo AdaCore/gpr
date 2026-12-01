@@ -27,3 +27,10 @@ for file in files_to_parse:
     for line in open("run.out"):
         li = line[:-1]
         print(li)
+
+# Omitting imports must still discover the unit through Compute.
+result = bnr.run(['./main', 'files-to-parse/with.ads', 'False'],
+                 output='without-imports.out')
+assert result.status == 0
+assert open('without-imports.out').read().splitlines() == [
+    'Loading files-to-parse/with.ads', 'Unit name: MY_PACKAGE']
