@@ -1,2 +1,2 @@
-description: Reject invalid C dependency files in normal and strict modes
+description: Reject invalid C dependency files
 driver: basic
