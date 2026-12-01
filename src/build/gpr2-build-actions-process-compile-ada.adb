@@ -1007,6 +1007,7 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
    is
       use GPR2.Path_Name;
       CU     : Compilation_Unit.Object;
+      Imports : Containers.Name_Set;
       Result : Boolean := True;
 
    begin
@@ -1067,6 +1068,8 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
 
       if not Self.ALI_Object.Path_Name.Exists then
 
+         Imports := Self.CU.Known_Dependencies;
+
       --  A custom driver may not produce an ALI file, so we need to warn
       --  that this leads to invalid dependency analysis without
       --  preventing the driver from executing.
@@ -1098,13 +1101,15 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          if not Self.On_ALI_Updated then
             return False;
          end if;
+
+         Imports := Self.Withed_Units;
       end if;
 
       --  Check if the dependencies of the just compiled unit are allowed
       --  (direct import if --no-indirect-import is specified, or part of
       --  the interface if the owning view is a standalone library.
 
-      for Unit of Self.CU.Known_Dependencies loop
+      for Unit of Imports loop
          CU := Self.Ctxt.Namespace_Roots.First_Element.Unit (Unit);
 
          if CU.Is_Defined then

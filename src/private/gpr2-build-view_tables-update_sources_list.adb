@@ -999,6 +999,16 @@ package body Update_Sources_List is
                   --  Parse the source to get unit and update its kind if
                   --  needed.
 
+                  --  Preprocessing may hide the unit name. Seed the naming
+                  --  result so parsing can still refine the subunit kind
+                  --  and preserve imports preceding preprocessing.
+
+                  Source.Update_Unit
+                    (Unit_Info.Create
+                       (Unit_Name => Unit_Name,
+                        Index     => No_Index,
+                        Kind      => Kind));
+
                   Build.Source_Base.Ada_Parser.Compute
                     (File_Reader      => Tree.File_Reader,
                      State            => Parser_State,
