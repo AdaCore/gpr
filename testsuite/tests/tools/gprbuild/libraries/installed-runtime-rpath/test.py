@@ -2,7 +2,6 @@ import os
 from pathlib import Path
 import re
 import shlex
-import sys
 
 from testsuite_support.builder_and_runner import BuilderAndRunner
 from testsuite_support.tools import GPRBUILD, GPRCONFIG, GPRINSTALL
@@ -10,7 +9,8 @@ from testsuite_support.tools import GPRBUILD, GPRCONFIG, GPRINSTALL
 bnr = BuilderAndRunner()
 
 # Read the runtime directory from the configuration used for the build.
-bnr.run([GPRCONFIG, "--batch", "--config=Ada", "-o", "config.cgpr"],
+bnr.run([GPRCONFIG, "--batch", "--config=Ada", "--config=C",
+         "-o", "config.cgpr"],
         catch_error=True)
 config = Path("config.cgpr").read_text()
 runtime = Path(re.search(
@@ -38,6 +38,12 @@ def check_runtime_path(library):
     assert {Path(path).resolve() for path in paths} == {runtime.resolve()}, paths
 
 
+# Build the loader with the same configuration as the library: the testsuite's
+# Python interpreter may have a different architecture from the Ada toolchain.
+bnr.run([GPRBUILD, "-Ploader.gpr", "-p", "-q", "--config=config.cgpr"],
+        catch_error=True)
+loader = Path("loader").resolve()
+
 for style in ["regular", "standalone"]:
     built, args = build(style=style)
     # Different directory depths ensure the original relative runtime path
@@ -50,9 +56,8 @@ for style in ["regular", "standalone"]:
 
     # A fresh, non-Ada process cannot hide missing library RPATHs by loading
     # the Ada runtime through an executable's own dependencies or RUNPATH.
-    bnr.simple_run([sys.executable, "-c",
-                    "import ctypes, sys; ctypes.CDLL(sys.argv[1])",
-                    str(installed.resolve())], env={"LD_LIBRARY_PATH": ""})
+    bnr.simple_run([str(loader), str(installed.resolve())],
+                   env={"LD_LIBRARY_PATH": ""})
     check_runtime_path(installed)
     print(style + ": installed library loads with absolute adalib")
 
