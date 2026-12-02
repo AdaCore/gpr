@@ -1,0 +1,12 @@
+project Loader is
+   for Languages use ("C");
+   for Source_Dirs use ("loader-src");
+   for Object_Dir use "loader-obj";
+   for Exec_Dir use ".";
+   for Main use ("loader.c");
+   for Run_Path_Option use ();
+
+   package Linker is
+      for Default_Switches ("C") use ("-ldl");
+   end Linker;
+end Loader;
