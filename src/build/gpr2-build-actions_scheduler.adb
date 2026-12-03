@@ -14,7 +14,6 @@ with Ada.Containers.Unbounded_Synchronized_Queues;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
-with Ada.Synchronous_Task_Control;
 with Ada.Unchecked_Deallocation;
 
 with GNATCOLL.OS.FS;
@@ -23,6 +22,7 @@ with GNATCOLL.Traces;
 with GPR2.Build.Actions.Process;
 with GPR2.Build.Actions.Thread;
 with GPR2.Build.Actions.Process.Link;
+with GPR2.Build.Actions_Scheduler.Notifications;
 with GPR2.Build.Response_Files;
 with GPR2.Build.Tree_Db;
 with GPR2.Reporter;
@@ -30,7 +30,6 @@ with GPR2.Source_Reference;
 with GPR2.Message;
 
 package body GPR2.Build.Actions_Scheduler is
-   use Ada.Synchronous_Task_Control;
    use GNATCOLL.OS.Process;
    use GNATCOLL.Directed_Graph;
    use GPR2.Build.Actions;
@@ -38,6 +37,9 @@ package body GPR2.Build.Actions_Scheduler is
 
    package GDG renames GNATCOLL.Directed_Graph;
    package GOP renames GNATCOLL.OS.Process;
+
+   package Scheduling_Notifications renames
+     GPR2.Build.Actions_Scheduler.Notifications;
 
    function Effective_Job_Number (N : Natural) return Natural;
    --  If N = 0 return the number of CPUs otherwise return N.
@@ -727,9 +729,11 @@ package body GPR2.Build.Actions_Scheduler is
       Max_Jobs : constant Natural := Effective_Job_Number (Options.Jobs);
       --  Effective max number of simultaneous jobs
 
-      New_Action_To_Collect : Suspension_Object;
-      --  Suspension object used to wake up the main loop when a new action is
-      --  added to the collection queue.
+      Notifications  : Scheduling_Notifications.Object (Make_JS'Access);
+      Collect_Signal : constant Scheduling_Notifications.Signal_Access :=
+        Notifications.Get_Signal;
+      --  Wake the scheduler when an action completes or a token arrives.
+      --  The signal is latched so neither event is lost before the wait.
 
       Script_FD  : GNATCOLL.OS.FS.File_Descriptor := FS.Null_FD;
       Script_Dir : Path_Name.Object;
@@ -955,7 +959,7 @@ package body GPR2.Build.Actions_Scheduler is
       procedure Enqueue (Handler : Collect_Handler) is
       begin
          Collect_Queue.Enqueue (Handler);
-         Set_True (New_Action_To_Collect);
+         Collect_Signal.Signal;
       end Enqueue;
 
       ----------------------------
@@ -1366,6 +1370,8 @@ package body GPR2.Build.Actions_Scheduler is
 
       Context.Graph.Start_Iterator (Enable_Visiting_State => True);
 
+      Notifications.Register_Token_Callback;
+
       loop
          --  Launch as many process as possible
          Next_Node_Loop : while Nb_Active_Actions < Max_Jobs
@@ -1609,7 +1615,7 @@ package body GPR2.Build.Actions_Scheduler is
          --  The maximum number of runnable jobs have been launched, so now
          --  wait for them to finish.
 
-         Suspend_Until_True (New_Action_To_Collect);
+         Collect_Signal.Wait;
 
          Drain_Collect_Queue;
       end loop;

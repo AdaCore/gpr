@@ -117,7 +117,20 @@ package body GPR2.Build.Jobserver is
          Token         := Char;
          Is_Available  := Validity;
          Is_Processing := False;
+
+         if Validity and then On_Token /= null then
+            On_Token.all;
+         end if;
       end Set;
+
+      ------------------
+      -- Set_Callback --
+      ------------------
+
+      procedure Set_Callback (Callback : Token_Callback) is
+      begin
+         On_Token := Callback;
+      end Set_Callback;
    end Token_Holder;
 
    --------------
@@ -335,5 +348,15 @@ package body GPR2.Build.Jobserver is
 
       return Avail;
    end Request_Token;
+
+   ------------------------
+   -- Set_Token_Callback --
+   ------------------------
+
+   procedure Set_Token_Callback
+     (Self : in out Object; Callback : Token_Callback) is
+   begin
+      Self.Current_Token.Set_Callback (Callback);
+   end Set_Token_Callback;
 
 end GPR2.Build.Jobserver;
