@@ -284,10 +284,16 @@ package body GPR2.Build.Actions.Process.Link is
             Append (Rpath, ':');
          end if;
 
-         --  Keep the toolchain's runtime path absolute when a project is
-         --  relocated, including paths collected from the linker's -L options.
+         if Rpath_Origin.Is_Defined then
+            if Path = Runtime_Dir then
+               --  Keep an absolute runtime path first so installed libraries
+               --  can find it after relocation. Also emit the relative path:
+               --  cross linkers search absolute RPATHs inside the sysroot.
 
-         if Rpath_Origin.Is_Defined and then Path /= Runtime_Dir then
+               Append (Rpath, String (Path.Dir_Name));
+               Append (Rpath, ':');
+            end if;
+
             --  ??? This processing is unix-oriented with unix
             --  path and directory delimiters. This is somewhat
             --  expected since this mechanism is not available on
