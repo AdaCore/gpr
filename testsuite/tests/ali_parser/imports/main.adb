@@ -39,6 +39,16 @@ procedure Main is
       for Imp of ALI.Withed_From_Body loop
          Ada.Text_IO.Put_Line (" - " & String (Imp));
       end loop;
+
+      Put_Line ("Explicitly withed by the spec:");
+      for Imp of ALI.Withed_From_Spec (Explicit_Only => True) loop
+         Ada.Text_IO.Put_Line (" - " & String (Imp));
+      end loop;
+
+      Put_Line ("Explicitly withed by the body:");
+      for Imp of ALI.Withed_From_Body (Explicit_Only => True) loop
+         Ada.Text_IO.Put_Line (" - " & String (Imp));
+      end loop;
    end Print_Imports;
 
 begin

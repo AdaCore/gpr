@@ -5,16 +5,33 @@ Withed by the spec:
  - gnat
  - gnat.debug_pools
  - gnatcoll
+ - limited_spec
  - system
 Withed by the body:
  - ada
  - ada.exceptions
  - ada.strings.text_buffers
  - gnatcoll
+ - limited_body
  - system
  - system.crtl
  - system.finalization_primitives
  - system.memory
  - system<shared-lib-suffix>ft_links
  - system.standard_library
+ - system.storage_elements
+Explicitly withed by the spec:
+ - gnat
+ - gnat.debug_pools
+ - gnatcoll
+ - limited_spec
+ - system
+Explicitly withed by the body:
+ - ada
+ - ada.exceptions
+ - gnatcoll
+ - limited_body
+ - system
+ - system.crtl
+ - system.memory
  - system.storage_elements

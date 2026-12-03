@@ -25,6 +25,7 @@ W ada%s			ada.ads			ada.ali
 W ada.exceptions%s	a-except.adb		a-except.ali
 Z ada.strings.text_buffers%s  a-sttebu.adb	a-sttebu.ali
 W gnatcoll%s		gnatcoll.ads		gnatcoll.ali
+Y limited_body%s	limited_body.ads	limited_body.ali
 W system%s		system.ads		system.ali
 W system.crtl%s		s-crtl.ads		s-crtl.ali
 Z system.finalization_primitives%s  s-finpri.adb  s-finpri.ali
@@ -38,6 +39,7 @@ Z ada.strings.text_buffers%s  a-sttebu.adb	a-sttebu.ali
 W gnat%s		gnat.ads		gnat.ali
 W gnat.debug_pools%s	g-debpoo.adb		g-debpoo.ali
 W gnatcoll%s		gnatcoll.ads		gnatcoll.ali
+Y limited_spec%s	limited_spec.ads	limited_spec.ali
 W system%s		system.ads		system.ali
 
 D ada.ads		20240514010910 76789da1 ada%s

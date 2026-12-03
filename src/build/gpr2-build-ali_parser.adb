@@ -310,8 +310,8 @@ package body GPR2.Build.ALI_Parser is
       procedure Parse_Dep (Reader : in out GB.Reader);
       --  Parse a D line to extract the source
 
-      procedure Parse_With (Reader : in out GB.Reader);
-      --  Parse the source file name of the current dependency line
+      procedure Parse_With (Reader : in out GB.Reader; Implicit : Boolean);
+      --  Parse a W/Y/Z line, keeping explicit and implicit imports separate
 
       EOL    : Boolean := False;
       Cur_SB : Spec_Body := U_Spec;
@@ -342,7 +342,7 @@ package body GPR2.Build.ALI_Parser is
       -- Parse_With --
       ----------------
 
-      procedure Parse_With (Reader : in out GB.Reader) is
+      procedure Parse_With (Reader : in out GB.Reader; Implicit : Boolean) is
       begin
          if not GB.Check (Reader, " ") then
             raise Scan_ALI_Error
@@ -373,9 +373,17 @@ package body GPR2.Build.ALI_Parser is
                                 (Unit_Name'First .. Unit_Name'Last - 2));
                begin
                   if Cur_SB = U_Spec then
-                     Self.Spec_Imports.Include (Name);
+                     if Implicit then
+                        Self.Spec_Implicit_Imports.Include (Name);
+                     else
+                        Self.Spec_Explicit_Imports.Include (Name);
+                     end if;
                   else
-                     Self.Body_Imports.Include (Name);
+                     if Implicit then
+                        Self.Body_Implicit_Imports.Include (Name);
+                     else
+                        Self.Body_Explicit_Imports.Include (Name);
+                     end if;
                   end if;
 
                   if not Has_File then
@@ -455,12 +463,14 @@ package body GPR2.Build.ALI_Parser is
                      end loop;
                   end;
 
-               when 'W' | 'Y' | 'Z' =>
+               when 'W' | 'Y' =>
                   --  'W' = with
                   --  'Y' = limited_with
-                  --  'Z' = with only reachable via a generic instantiation
-                  --  All three are real closure dependencies.
-                  Parse_With (Reader);
+                  Parse_With (Reader, Implicit => False);
+
+               when 'Z' =>
+                  --  'Z' = implicitly withed
+                  Parse_With (Reader, Implicit => True);
 
                when 'X' =>
                   --  nothing to do after the first X line: internal cross
