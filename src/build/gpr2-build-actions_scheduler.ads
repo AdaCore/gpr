@@ -5,7 +5,6 @@
 --
 
 with Ada.Containers.Indefinite_Ordered_Maps;
-with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with GPR2.Build.Jobserver;
 
 with GPR2.Path_Name;
