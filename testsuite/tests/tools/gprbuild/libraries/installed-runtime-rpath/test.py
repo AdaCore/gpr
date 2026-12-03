@@ -32,10 +32,18 @@ def build(mode="default", style="regular"):
     return Path("build") / style / mode / "lib/libhello.so", args
 
 
-def check_runtime_path(library):
+def check_runtime_path(library, original=None):
     paths = rpaths(library)
-    assert all(os.path.isabs(path) for path in paths), paths
-    assert {Path(path).resolve() for path in paths} == {runtime.resolve()}, paths
+    assert os.path.isabs(paths[0]), paths
+    assert {Path(path).resolve() for path in paths if os.path.isabs(path)} == {
+        runtime.resolve()
+    }, paths
+    # Installation preserves the library's RPATH. Its relative fallback must
+    # locate the runtime from the original build directory for cross linkers.
+    origin = (original or library).resolve().parent
+    relative = [(origin / path[len("$ORIGIN/"):]).resolve()
+                for path in paths if path.startswith("$ORIGIN/")]
+    assert set(relative) == {runtime.resolve()}, paths
 
 
 # Build the loader with the same configuration as the library: the testsuite's
@@ -58,7 +66,7 @@ for style in ["regular", "standalone"]:
     # the Ada runtime through an executable's own dependencies or RUNPATH.
     bnr.simple_run([str(loader), str(installed.resolve())],
                    env={"LD_LIBRARY_PATH": ""})
-    check_runtime_path(installed)
+    check_runtime_path(installed, original=built)
     print(style + ": installed library loads with absolute adalib")
 
 library, _ = build(style="encapsulated")
@@ -74,8 +82,8 @@ for mode in ["disabled", "manual", "no-run-path"]:
         assert paths == [], paths
     print(mode + ": RPATH control respected")
 
-# Executable linking also collects RPATHs from -L options. It must keep all
-# occurrences of adalib absolute while retaining $ORIGIN for project libraries.
+# Executable linking also collects RPATHs from -L options. The runtime needs
+# both absolute and $ORIGIN entries; project libraries retain relative entries.
 output = bnr.run([GPRBUILD, "-Pmain.gpr", "-p", "-v", "--config=config.cgpr",
                   "-XADA_RUNTIME_DIR=" + str(runtime)], catch_error=True).out
 executable = Path("main").resolve()
@@ -85,7 +93,7 @@ assert runtime.resolve() in {
 }, paths
 relative = [(executable.parent / path[len("$ORIGIN/"):]).resolve()
             for path in paths if path.startswith("$ORIGIN/")]
-assert runtime.resolve() not in relative, paths
+assert runtime.resolve() in relative, paths
 assert Path("build/regular/default/lib").resolve() in relative, paths
 
 link = next(shlex.split(line) for line in output.splitlines()
