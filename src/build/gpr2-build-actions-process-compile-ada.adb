@@ -366,7 +366,7 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
 
       declare
          Units : constant GPR2.Containers.Name_Set :=
-                   Self.Withed_Units (False);
+                   Self.Withed_Units (All_Units => False);
       begin
          for Unit of Units loop
             --  Look for Unit Part naming exception and add it to the signature
@@ -1110,19 +1110,23 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          if not Self.On_ALI_Updated then
             return False;
          end if;
+
+         --  Check if the dependencies of the just compiled unit are allowed
+         --  (direct import if --no-indirect-import is specified, or part of
+         --  the interface if the owning view is a standalone library). Use the
+         --  actual imports from the ALI: source parsing stops at preprocessing
+         --  constructs and cannot provide the complete list of imports.
+
+         for Unit of Self.Withed_Units (Explicit_Only => True) loop
+            CU := Self.Ctxt.Namespace_Roots.First_Element.Unit (Unit);
+
+            if CU.Is_Defined then
+               Result := Self.Can_Unit_Be_Imported (CU) and then Result;
+            end if;
+         end loop;
+
+         return Result;
       end if;
-
-      --  Check if the dependencies of the just compiled unit are allowed
-      --  (direct import if --no-indirect-import is specified, or part of
-      --  the interface if the owning view is a standalone library.
-
-      for Unit of Self.CU.Known_Dependencies loop
-         CU := Self.Ctxt.Namespace_Roots.First_Element.Unit (Unit);
-
-         if CU.Is_Defined then
-            Result := Self.Can_Unit_Be_Imported (CU) and then Result;
-         end if;
-      end loop;
 
       return Result;
    end Post_Execution;
@@ -1284,8 +1288,9 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
    ------------------
 
    function Withed_Units
-     (Self                : in out Object;
-      All_Units : Boolean := True) return Containers.Name_Set is
+     (Self          : in out Object;
+      All_Units     : Boolean := True;
+      Explicit_Only : Boolean := False) return Containers.Name_Set is
    begin
       if not Self.ALI_Object.Parse then
          Traces.Trace
@@ -1296,14 +1301,14 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
       end if;
 
       if All_Units then
-         return Self.ALI_Object.Withed_From_Spec.Union
-           (Self.ALI_Object.Withed_From_Body).Difference
+         return Self.ALI_Object.Withed_From_Spec (Explicit_Only).Union
+           (Self.ALI_Object.Withed_From_Body (Explicit_Only)).Difference
              (Self.ALI_Object.Unresolved_Withs);
       else
          if Self.CU.Main_Part = S_Spec then
-            return Self.Withed_Units_From_Spec;
+            return Self.Withed_Units_From_Spec (Explicit_Only);
          else
-            return Self.Withed_Units_From_Body;
+            return Self.Withed_Units_From_Body (Explicit_Only);
          end if;
       end if;
    end Withed_Units;
@@ -1313,7 +1318,8 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
    ----------------------------
 
    function Withed_Units_From_Body
-     (Self : in out Object) return Containers.Name_Set is
+     (Self          : in out Object;
+      Explicit_Only : Boolean := False) return Containers.Name_Set is
    begin
       if not Self.ALI_Object.Parse then
          Traces.Trace
@@ -1323,7 +1329,7 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          return Containers.Empty_Name_Set;
       end if;
 
-      return Self.ALI_Object.Withed_From_Body.Difference
+      return Self.ALI_Object.Withed_From_Body (Explicit_Only).Difference
         (Self.ALI_Object.Unresolved_Withs);
    end Withed_Units_From_Body;
 
@@ -1332,7 +1338,8 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
    ----------------------------
 
    function Withed_Units_From_Spec
-     (Self : in out Object) return Containers.Name_Set is
+     (Self          : in out Object;
+      Explicit_Only : Boolean := False) return Containers.Name_Set is
    begin
       if not Self.ALI_Object.Parse then
          Traces.Trace
@@ -1342,7 +1349,7 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          return Containers.Empty_Name_Set;
       end if;
 
-      return Self.ALI_Object.Withed_From_Spec.Difference
+      return Self.ALI_Object.Withed_From_Spec (Explicit_Only).Difference
         (Self.ALI_Object.Unresolved_Withs);
    end Withed_Units_From_Spec;
 

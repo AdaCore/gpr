@@ -1,0 +1,2 @@
+description: Test that sources with preprocessing directives are properly loaded
+driver: python_script

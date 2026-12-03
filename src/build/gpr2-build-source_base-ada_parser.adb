@@ -14,12 +14,22 @@ with GNAT.Byte_Order_Mark;
 
 with GNATCOLL.Iconv;
 with GNATCOLL.Mmap;
+with GNATCOLL.Traces;
 
 with GPR2.Build.Unit_Info;
 with GPR2.Log;
 with GPR2.Containers;
 
 package body GPR2.Build.Source_Base.Ada_Parser is
+
+   package GT renames GNATCOLL.Traces;
+
+   Traces : constant GT.Trace_Handle :=
+     GT.Create ("GPR.BUILD.ADA_PARSER", GT.Off);
+
+   Preprocessing_Required : exception;
+   --  To raise when the source contains unpreprocessed text, which prevents
+   --  the parsing of imported units.
 
    package Lexer is
 
@@ -28,6 +38,8 @@ package body GPR2.Build.Source_Base.Ada_Parser is
       type Token_Kind is
         (Tok_Termination,
          Tok_Failure,
+         Tok_Prep_Symbol,
+         Tok_Prep_Directive,
          Tok_Identifier,
          Tok_With,
          Tok_Limited,
@@ -41,6 +53,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
          Tok_Par_Open,
          Tok_Delimiter,
          Tok_Number,
+         Tok_Character,
          Tok_String,
          Tok_Whitespace,
          Tok_Comment);
@@ -384,8 +397,59 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             when '.' => Tok := (Tok_Dot, First, First);
             when ';' => Tok := (Tok_Semicolon, First, First);
 
-            when ')' | '&' | ''' | '|' =>
+            when ')' | '&' | '|' =>
                Tok := (Tok_Delimiter, First, First);
+
+            when ''' =>
+               --  Keep "'(" as punctuation: it may start a qualified
+               --  expression, such as Character'('c').
+
+               if Last - First >= 2
+                 and then S (First + 1) /= '('
+                 and then S (First + 2) = '''
+               then
+                  Tok := (Tok_Character, First, First + 2);
+               else
+                  Tok := (Tok_Delimiter, First, First);
+               end if;
+
+            when '$' =>
+               Idx := First + 1;
+               while Idx <= Last and then S (Idx) in Alphanumeric loop
+                  Idx := Idx + 1;
+               end loop;
+
+               Tok := (Tok_Prep_Symbol, First, Idx - 1);
+
+            when '#' =>
+               --  A directive starts at the first nonblank position on a
+               --  line. A '#' elsewhere may belong to a based literal.
+
+               Idx := First;
+               while Idx > S'First
+                 and then S (Idx - 1) in ' ' | ASCII.HT
+               loop
+                  --  Go back in the buffer to take whitespaces
+                  Idx := Idx - 1;
+               end loop;
+
+               --  Check whether '#' is the first nonblank character on the
+               --  line. Otherwise, it is not a preprocessing directive.
+
+               if Idx = S'First
+                 or else S (Idx - 1) in ASCII.LF | ASCII.CR
+               then
+                  Idx := First + 1;
+                  while Idx <= Last
+                    and then S (Idx) not in ASCII.LF .. ASCII.CR
+                  loop
+                     Idx := Idx + 1;
+                  end loop;
+
+                  Tok := (Tok_Prep_Directive, First, Idx - 1);
+               else
+                  Tok := (Tok_Failure, First, First);
+               end if;
 
             when others =>
                Tok := (Tok_Failure, First, First);
@@ -402,6 +466,12 @@ package body GPR2.Build.Source_Base.Ada_Parser is
 
    subtype Token_Vector is Token_Vectors.Vector;
 
+   procedure Parse_Context_Clauses
+     (Buffer           : String;
+      Data             : in out Source_Base.Object'Class;
+      Get_Withed_Units : Boolean;
+      Success          : out Boolean);
+
    -------------
    -- Compute --
    -------------
@@ -412,159 +482,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
       Get_Withed_Units : Boolean;
       Success          : out Boolean)
    is
-      U_Withed : Containers.Name_Set;
-      W_Found  : Containers.Name_Set;
-
-      Parsed   : Boolean := False;
-      --  True when a parser callback updates Data
-
-      procedure No_Body_CB;
-
-      procedure Parse_Buffer (Buffer : String);
-
-      procedure Register
-        (Name         : String;
-         Parents_Only : Boolean := False);
-      --  Register Name and its parents
-
-      procedure Unit_Name_CB
-        (Unit_Name     : String;
-         Separate_From : String;
-         Generic_Unit  : Boolean);
-      --  Update Data's unit and its dependencies
-
-      procedure With_Clause_CB
-        (Unit_Name  : String;
-         Is_Limited : Boolean);
-      --  Collect dependencies for Unit_Name_CB
-
-      ----------------
-      -- No_Body_CB --
-      ----------------
-
-      procedure No_Body_CB is
-      begin
-         Data.Update_Unit
-           (Unit_Info.Create
-              (Unit_Name => No_Name,
-               Index     => No_Index,
-               Kind      => S_No_Body,
-               Parsed    => True));
-         Data.Kind := S_No_Body;
-         Parsed    := True;
-      end No_Body_CB;
-
-      ------------------
-      -- Parse_Buffer --
-      ------------------
-
-      procedure Parse_Buffer (Buffer : String) is
-      begin
-         Parse_Context_Clauses
-           (Buffer         => Buffer,
-            Log_Error      => null, --  Ignore parsing errors for now
-            With_Clause_CB => (if Get_Withed_Units
-                               then With_Clause_CB'Access
-                               else null),
-            Unit_Name_CB   => Unit_Name_CB'Access,
-            No_Body_CB     => No_Body_CB'Access);
-      end Parse_Buffer;
-
-      --------------
-      -- Register --
-      --------------
-
-      procedure Register
-        (Name         : String;
-         Parents_Only : Boolean := False)
-      is
-         N        : constant Name_Type := Name_Type (Name);
-         B_Name   : constant String    :=
-                      GPR2.Path_Name.Base_Name (Name);
-         Position : Containers.Name_Type_Set.Cursor;
-         Inserted : Boolean;
-
-      begin
-         if not Parents_Only then
-            W_Found.Insert (N, Position, Inserted);
-
-            if Inserted then
-               U_Withed.Insert (N);
-            end if;
-         end if;
-
-         if B_Name /= Name then
-            Register (B_Name);
-         end if;
-      end Register;
-
-      ------------------
-      -- Unit_Name_CB --
-      ------------------
-
-      procedure Unit_Name_CB
-        (Unit_Name     : String;
-         Separate_From : String;
-         Generic_Unit  : Boolean)
-      is
-         pragma Unreferenced (Generic_Unit);
-      begin
-
-         --  Refine the kind inferred from naming: body or separate
-
-         if Separate_From /= "" then
-            Data.Kind := S_Separate;
-         elsif Data.Kind = S_Separate then
-            Data.Kind := S_Body;
-         end if;
-
-         if Separate_From = "" then
-            --  Make parent units visible for child units
-
-            Register (Unit_Name, True);
-         end if;
-
-         declare
-            U_Name : constant Name_Type :=
-                       (if Separate_From'Length > 0
-                        then Name_Type (Separate_From)
-                        else Name_Type (Unit_Name));
-            Sep_Name : constant Optional_Name_Type :=
-                         (if Separate_From'Length > 0
-                          then Optional_Name_Type (Unit_Name)
-                          else "");
-
-            CU       : constant Unit_Info.Object :=
-                         Unit_Info.Create
-                           (Unit_Name     => U_Name,
-                            Index         => No_Index,
-                            Kind          => Data.Kind,
-                            Separate_Name => Sep_Name,
-                            Dependencies  => U_Withed,
-                            Parsed        => True);
-
-         begin
-            --  Replace the unit inferred from naming with the parsed unit
-
-            Data.Update_Unit (CU);
-
-            Parsed := True;
-         end;
-
-      end Unit_Name_CB;
-
-      --------------------
-      -- With_Clause_CB --
-      --------------------
-
-      procedure With_Clause_CB
-        (Unit_Name  : String;
-         Is_Limited : Boolean)
-      is
-         pragma Unreferenced (Is_Limited);
-      begin
-         Register (Unit_Name);
-      end With_Clause_CB;
+      Parsed : Boolean := False;
 
       use type GPR2.File_Readers.File_Reader_Reference;
       use type GPR2.File_Readers.Text_Access;
@@ -592,7 +510,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                --  Actual encoding used in this buffer will be handled by
                --  Parse_Context_Clauses, no need to try a translation right
                --  here, and pass the raw buffer directly.
-               Parse_Buffer (Buffer);
+               Parse_Context_Clauses (Buffer, Data, Get_Withed_Units, Parsed);
             end;
 
             GNATCOLL.Mmap.Free (Region);
@@ -623,10 +541,11 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             if not Diags.Has_Error and then Contents.Buffer /= null then
                --  Ensure the BOM is included so that Parse_Context_Clauses
                --  properly reads it and treat the source as utf-8 encoded
-               Parse_Buffer
+               Parse_Context_Clauses
                  (Ada.Strings.UTF_Encoding.Wide_Wide_Strings.Encode
                     (Contents.Buffer (Contents.First .. Contents.Last),
-                     Output_BOM => True));
+                     Output_BOM => True),
+                  Data, Get_Withed_Units, Parsed);
             end if;
 
             GPR2.File_Readers.Free (Contents.Buffer);
@@ -657,15 +576,35 @@ package body GPR2.Build.Source_Base.Ada_Parser is
    ---------------------------
 
    procedure Parse_Context_Clauses
-     (Buffer         : String;
-      Log_Error      : access procedure (Message : String);
-      With_Clause_CB : access procedure (Unit_Name  : String;
-                                         Is_Limited : Boolean) := null;
-      Unit_Name_CB   : access procedure (Unit_Name     : String;
-                                         Separate_From : String;
-                                         Generic_Unit  : Boolean) := null;
-      No_Body_CB     : access procedure := null)
+     (Buffer           : String;
+      Data             : in out Source_Base.Object'Class;
+      Get_Withed_Units : Boolean;
+      Success          : out Boolean)
    is
+      U_Withed : Containers.Name_Set;
+      W_Found  : Containers.Name_Set;
+
+      Parsed   : Boolean := False;
+      --  True when parsing updates Data
+
+      procedure No_Body;
+
+      procedure Register
+        (Name         : String;
+         Parents_Only : Boolean := False);
+      --  Register Name and its parents
+
+      procedure Unit_Name
+        (Unit_Name     : String;
+         Separate_From : String;
+         Generic_Unit  : Boolean);
+      --  Update Data's unit and its dependencies
+
+      procedure With_Clause
+        (Unit_Name  : String;
+         Is_Limited : Boolean);
+      --  Collect dependencies for Unit_Name
+
       Has_Error : Boolean := False;
 
       function Decode_UTF
@@ -727,19 +666,34 @@ package body GPR2.Build.Source_Base.Ada_Parser is
       procedure Log_Error_Internal (Message : String) is
       begin
          Has_Error := True;
-
-         if Log_Error /= null then
-            Log_Error (Message);
-         end if;
+         GT.Trace (Traces, Message);
       end Log_Error_Internal;
+
+      -------------
+      -- No_Body --
+      -------------
+
+      procedure No_Body is
+      begin
+         Data.Update_Unit
+           (Unit_Info.Create
+              (Unit_Name => No_Name,
+               Index     => No_Index,
+               Kind      => S_No_Body,
+               Parsed    => True));
+         Data.Kind := S_No_Body;
+         Parsed    := True;
+      end No_Body;
 
       -----------
       -- Parse --
       -----------
 
       procedure Parse (Source : String; UTF8 : Boolean) is
-         Buffer : String renames Source;
-         State  : Lexer.State;
+         Buffer             : String renames Source;
+         State              : Lexer.State;
+         Unit_Keyword_Found : Boolean := False;
+         Is_Subunit         : Boolean := False;
 
          type Name_Array is
            array (Positive range <>) of access constant String;
@@ -759,6 +713,10 @@ package body GPR2.Build.Source_Base.Ada_Parser is
          is (To_Lower_ASCII
                (Buffer (T.Text_First .. T.Text_Last)));
 
+         procedure Next_Token (T : out Token);
+         --  Calls Lexer.Next_Token but raises a Preprocessing_Required
+         --  exception when preprocessing is encountered.
+
          function Name_Without_Whitespaces
            (First_Idx, Last_Idx : Natural;
             Whitespaces         : Token_Vector) return String;
@@ -777,7 +735,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
 
          procedure Parse_Library_Item_And_Subunit
            with Pre => Parse_Library_Item_And_Subunit_Pre_Cond;
-         --  Report the unit name and any subunit parent through Unit_Name_CB
+         --  Report the unit name and any subunit parent through Unit_Name
 
          function Parse_Static_Name
            (T           : in out Token;
@@ -912,6 +870,19 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             return Result (1 .. Len);
          end Name_Without_Whitespaces;
 
+         ----------------
+         -- Next_Token --
+         ----------------
+
+         procedure Next_Token (T : out Token) is
+         begin
+            Lexer.Next_Token (State, Buffer, T);
+
+            if T.Kind in Tok_Prep_Directive | Tok_Prep_Symbol then
+               raise Preprocessing_Required;
+            end if;
+         end Next_Token;
+
          ------------------------------------
          -- Parse_Library_Item_And_Subunit --
          ------------------------------------
@@ -934,6 +905,8 @@ package body GPR2.Build.Source_Base.Ada_Parser is
 
             procedure Parse_Separate is
             begin
+               Is_Subunit := True;
+
                if not Skip_Until ((1 => Tok_Par_Open), T) then
                   Log_Error_Internal
                     ("no opening parenthesis after the 'separate' keyword");
@@ -992,7 +965,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                   Unit_Last  : constant Natural  :=
                                  Parse_Static_Name (T, Whitespaces);
                begin
-                  Unit_Name_CB
+                  Unit_Name
                     (Unit_Name     =>
                        Name_Without_Whitespaces
                          (Unit_First, Unit_Last, Whitespaces),
@@ -1078,6 +1051,8 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             end Skip_Generic;
 
          begin
+            Unit_Keyword_Found := True;
+
             if T.Kind = Tok_Identifier and then Text (T) = Generic_Name then
                Skip_Generic;
                Generic_Unit := True;
@@ -1123,7 +1098,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             Whitespaces.Clear;
 
             while Has_Next (State) loop
-               Next_Token (State, Buffer, T);
+               Next_Token (T);
 
                if T.Kind in Tok_Whitespace | Tok_Comment then
                   Whitespaces.Append (T);
@@ -1175,8 +1150,8 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                First := T.Text_First;
                Last  := Parse_Static_Name (T, Whitespaces);
 
-               if With_Clause_CB /= null then
-                  With_Clause_CB
+               if Get_Withed_Units then
+                  With_Clause
                     (Name_Without_Whitespaces (First, Last, Whitespaces),
                      Is_Limited);
                end if;
@@ -1205,7 +1180,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
             Expected : Boolean    := True) return Boolean is
          begin
             while Has_Next (State) loop
-               Next_Token (State, Buffer, T);
+               Next_Token (T);
 
                for K of Kinds loop
                   if K = T.Kind then
@@ -1259,7 +1234,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                end if;
 
                if T.Kind in Tok_With | Tok_Limited then
-                  if With_Clause_CB /= null then
+                  if Get_Withed_Units then
                      Parse_With_Clause;
 
                   elsif not Skip_Until ((1 => Tok_Semicolon), T) then
@@ -1286,17 +1261,154 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                      exit;
 
                   elsif Text (T) = No_Body_Name then
-                     if No_Body_CB /= null then
-                        No_Body_CB.all;
-                     end if;
+                     No_Body;
 
                      exit;
                   end if;
                end if;
             end;
          end loop;
+      exception
+         when Preprocessing_Required =>
+            --  Code containing pre-processing directives cannot be reliably
+            --  parsed. However, we still need to detect if the unit
+            --  is a subunit or an independent one: a fresh build
+            --  cannot rely on ALI files, and we need to create one compilation
+            --  action for each unit, but not for subunits. Thus, a limitation
+            --  that was already present in gprbuild1 is that we look for the
+            --  first unit keyword without evaluating preprocessing conditions
+            --  or expanding symbols.
+
+            while not Unit_Keyword_Found and then Has_Next (State) loop
+               declare
+                  T : Token;
+               begin
+                  Lexer.Next_Token (State, Buffer, T);
+
+                  Unit_Keyword_Found := T.Kind = Tok_Package
+                    or else
+                      (T.Kind = Tok_Identifier
+                       and then Text (T) in Procedure_Name | Function_Name
+                                           | Generic_Name | Separate_Name);
+                  Is_Subunit := T.Kind = Tok_Identifier
+                    and then Text (T) = Separate_Name;
+               end;
+            end loop;
+
+            --  If no unit keyword has been found, do not modify the data unit
+
+            if Unit_Keyword_Found and then Data.Has_Unit_At (No_Index) then
+               declare
+                  Name : constant String := String (Data.Unit.Full_Name);
+                  Parent : constant String := GPR2.Path_Name.Base_Name (Name);
+               begin
+                  if Is_Subunit then
+                     if Parent /= Name then
+                        Unit_Name
+                        (Name (Parent'Length + 2 .. Name'Last), Parent, False);
+                     end if;
+                  else
+                     Unit_Name (Name, "", False);
+                  end if;
+               end;
+            end if;
       end Parse;
 
+      --------------
+      -- Register --
+      --------------
+
+      procedure Register
+        (Name         : String;
+         Parents_Only : Boolean := False)
+      is
+         N        : constant Name_Type := Name_Type (Name);
+         B_Name   : constant String    :=
+                      GPR2.Path_Name.Base_Name (Name);
+         Position : Containers.Name_Type_Set.Cursor;
+         Inserted : Boolean;
+
+      begin
+         if not Parents_Only then
+            W_Found.Insert (N, Position, Inserted);
+
+            if Inserted then
+               U_Withed.Insert (N);
+            end if;
+         end if;
+
+         if B_Name /= Name then
+            Register (B_Name);
+         end if;
+      end Register;
+
+      ---------------
+      -- Unit_Name --
+      ---------------
+
+      procedure Unit_Name
+        (Unit_Name     : String;
+         Separate_From : String;
+         Generic_Unit  : Boolean)
+      is
+         pragma Unreferenced (Generic_Unit);
+      begin
+
+         --  Refine the kind inferred from naming: body or separate
+
+         if Separate_From /= "" then
+            Data.Kind := S_Separate;
+         elsif Data.Kind = S_Separate then
+            Data.Kind := S_Body;
+         end if;
+
+         if Separate_From = "" then
+            --  Make parent units visible for child units
+
+            Register (Unit_Name, True);
+         end if;
+
+         declare
+            U_Name : constant Name_Type :=
+                       (if Separate_From'Length > 0
+                        then Name_Type (Separate_From)
+                        else Name_Type (Unit_Name));
+            Sep_Name : constant Optional_Name_Type :=
+                         (if Separate_From'Length > 0
+                          then Optional_Name_Type (Unit_Name)
+                          else "");
+
+            CU       : constant Unit_Info.Object :=
+                         Unit_Info.Create
+                           (Unit_Name     => U_Name,
+                            Index         => No_Index,
+                            Kind          => Data.Kind,
+                            Separate_Name => Sep_Name,
+                            Dependencies  => U_Withed,
+                            Parsed        => True);
+
+         begin
+            --  Replace the unit inferred from naming with the parsed unit
+
+            Data.Update_Unit (CU);
+
+            Parsed := True;
+         end;
+
+      end Unit_Name;
+
+      -----------------
+      -- With_Clause --
+      -----------------
+
+      procedure With_Clause
+        (Unit_Name  : String;
+         Is_Limited : Boolean)
+      is
+         pragma Unreferenced (Is_Limited);
+      begin
+         Register (Unit_Name);
+      end With_Clause;
    begin
       declare
          use GNAT.Byte_Order_Mark;
@@ -1311,7 +1423,7 @@ package body GPR2.Build.Source_Base.Ada_Parser is
          --  the other hand require a conversion before being parsed.
          --
          --  For sources with no BOM we expect latin-1 here and the identifiers
-         --  will be translated to utf-8 before the corresponding callback is
+         --  will be translated to utf-8 before the corresponding subprogram is
          --  called.
 
          case BOM is
@@ -1332,11 +1444,14 @@ package body GPR2.Build.Source_Base.Ada_Parser is
                Log_Error_Internal ("unsupported source encoding");
          end case;
       end;
+
+      Success := Parsed;
    exception
       when E : others =>
          Log_Error_Internal
            ("exception while parsing" & ASCII.LF
             & Ada.Exceptions.Exception_Information (E));
+         Success := Parsed;
    end Parse_Context_Clauses;
 
 end GPR2.Build.Source_Base.Ada_Parser;

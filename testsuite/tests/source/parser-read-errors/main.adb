@@ -7,6 +7,8 @@
 with Ada.Command_Line;
 with Ada.Text_IO;
 
+with GNATCOLL.Traces;
+
 with GPR2.Build.Source_Base.Ada_Parser;
 with GPR2.Build.Unit_Info;
 with GPR2.File_Readers;
@@ -20,6 +22,11 @@ procedure Main is
    Ref : File_Readers.File_Reader_Reference :=
            File_Readers.No_File_Reader_Reference;
 begin
+   if Argument_Count = 4 then
+      GNATCOLL.Traces.Parse_Config
+        (">" & Argument (4) & ASCII.LF & "GPR.BUILD.ADA_PARSER=yes");
+   end if;
+
    if Argument (1) /= "mapped" then
       Ref := Test_Reader.Create
         (Test_Reader.Failure_Kind'Value (Argument (1)));

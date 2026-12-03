@@ -1,104 +1,49 @@
 with Ada.Command_Line;
-with Ada.Directories;
-with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
 
 with GPR2.Build.Source_Base.Ada_Parser;
+with GPR2.File_Readers;
+with GPR2.Path_Name;
 
 procedure Main is
+   use GPR2;
 
-   procedure On_Error (Msg : String);
-
-   procedure On_No_Body_CB;
-
-   procedure Unit_Name_CB
-     (Unit_Name     : String;
-      Separate_From : String := "";
-      Generic_Unit  : Boolean);
-
-   procedure With_Clause_CB
-     (Unit_Name  : String;
-      Is_Limited : Boolean);
-
-   --------------
-   -- On_Error --
-   --------------
-
-   procedure On_Error (Msg : String) is
-   begin
-      Ada.Text_IO.Put_Line ("Error during parsing: " & Msg);
-   end On_Error;
-
-   --------------------
-   -- On_No_Body_CB --
-   --------------------
-
-   procedure On_No_Body_CB is
-   begin
-      Ada.Text_IO.Put_Line ("No body source file");
-   end On_No_Body_CB;
-
-   ------------------
-   -- Unit_Name_CB --
-   ------------------
-
-   procedure Unit_Name_CB
-     (Unit_Name     : String;
-      Separate_From : String := "";
-      Generic_Unit  : Boolean) is
-   begin
-      Ada.Text_IO.Put_Line ("Unit name: " & Unit_Name);
-
-      if Separate_From /= "" then
-         Ada.Text_IO.Put_Line ("Separate from: " & Separate_From);
-      end if;
-   end Unit_Name_CB;
-
-   --------------------
-   -- With_Clause_CB --
-   --------------------
-
-   procedure With_Clause_CB
-     (Unit_Name  : String;
-      Is_Limited : Boolean) is
-   begin
-      Ada.Text_IO.Put_Line ("Withed unit name: " & Unit_Name);
-   end With_Clause_CB;
-
+   Source : Build.Source_Base.Object'Class := Build.Source_Base.Create
+     (Filename         => Path_Name.Create_File
+                            (Filename_Type (Ada.Command_Line.Argument (1))),
+      Language         => Ada_Language,
+      Kind             => S_Body,
+      Tree_Db          => null,
+      Naming_Exception => False,
+      From_Src_Subdirs => False);
+   Success : Boolean;
 begin
-   if Ada.Command_Line.Argument_Count /= 1 then
-      Ada.Text_IO.Put_Line
-        ("Invalid number of arguments. Usage: ./test <file to parse>");
+   Ada.Text_IO.Put_Line ("Loading " & Ada.Command_Line.Argument (1));
 
-      return;
-   end if;
+   Build.Source_Base.Ada_Parser.Compute
+     (File_Reader      => File_Readers.No_File_Reader_Reference,
+      Data             => Source,
+      Get_Withed_Units =>
+        (if Ada.Command_Line.Argument_Count = 1 then True
+         else Boolean'Value (Ada.Command_Line.Argument (2))),
+      Success          => Success);
 
-   declare
-      use Ada.Streams, Ada.Streams.Stream_IO;
+   if not Success then
+      Ada.Text_IO.Put_Line ("Parsing failed");
+   elsif Source.Kind = S_No_Body then
+      Ada.Text_IO.Put_Line ("No body source file");
+   else
+      if Source.Kind = S_Separate then
+         Ada.Text_IO.Put_Line
+           ("Unit name: " & String (Source.Unit.Separate_Name));
+         Ada.Text_IO.Put_Line
+           ("Separate from: " & String (Source.Unit.Name));
+      else
+         Ada.Text_IO.Put_Line ("Unit name: " & String (Source.Unit.Name));
+      end if;
 
-      File   : constant String := Ada.Command_Line.Argument (1);
-      Size   : constant Natural := Natural (Ada.Directories.Size (File));
-      FD     : Ada.Streams.Stream_IO.File_Type;
-      Raw    : Stream_Element_Array (1 .. Stream_Element_Offset (Size));
-      Last   : Stream_Element_Offset;
-      Buffer : String (1 .. Size);
-
-   begin
-      Ada.Text_IO.Put_Line ("Loading " & File);
-
-      Open (FD, In_File, File);
-      Read (FD, Raw, Last);
-      Close (FD);
-
-      for J in 1 .. Last loop
-         Buffer (Natural (J)) := Character'Val (Raw (J));
+      for Dependency of Source.Unit.Dependencies loop
+         Ada.Text_IO.Put_Line ("Withed unit name: " & String (Dependency));
       end loop;
-
-      GPR2.Build.Source_Base.Ada_Parser.Parse_Context_Clauses
-        (Buffer         => Buffer (1 .. Natural (Last)),
-         Log_Error      => On_Error'Access,
-         With_Clause_CB => With_Clause_CB'Access,
-         Unit_Name_CB   => Unit_Name_CB'Access,
-         No_Body_CB     => On_No_Body_CB'Access);
-   end;
+   end if;
 end Main;

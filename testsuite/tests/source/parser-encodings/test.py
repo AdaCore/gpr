@@ -42,7 +42,7 @@ def validate(mode, filename, expected, lines):
         return upper if len(upper) == 1 else c
 
     def expected_case(line):
-        if mode != "callback" and line.startswith(("unit=", "parent=")):
+        if line.startswith(("unit=", "parent=")):
             prefix, separator, name = line.partition("=")
             line = prefix + separator + "".join(unicode_upper(c) for c in name)
         return dependency_case(line)
@@ -62,8 +62,7 @@ for kind, (source, encoding, bom, expected) in sources.items():
     for label, encoding, bom in cases:
         filename = f"{kind}-{label}.adb"
         Path(filename).write_bytes(bom + source.encode(encoding))
-        for mode in ("callback", "mapped"):
-            check(mode, filename, expected)
+        check("mapped", filename, expected)
         if encoding == "utf-8":
             check("reader", filename, expected)
 
@@ -112,8 +111,7 @@ for notation, kind, name, decoded in encoded_names:
                 continue
             filename = f"{notation}-{kind}-{context}-{label}.adb"
             Path(filename).write_bytes(bom + data)
-            for mode in ("callback", "mapped"):
-                check(mode, filename, expected)
+            check("mapped", filename, expected)
             if encoding == "utf-8":
                 check("reader", filename, expected)
 
@@ -130,7 +128,7 @@ for label, digits in [
     for position, prefix in [("start", ""), ("middle", "Bad")]:
         filename = f"hex-invalid-{label}-{position}.adb"
         Path(filename).write_bytes(f"procedure {prefix}\x1b{digits}".encode())
-        for mode in ("callback", "mapped", "reader"):
+        for mode in ("mapped", "reader"):
             check(mode, filename, ["ERROR"])
 
 for label, name in [
@@ -145,7 +143,7 @@ for label, name in [
 ]:
     filename = f"brackets-invalid-{label}.adb"
     Path(filename).write_text(f"procedure {name} is end;", encoding="utf-8")
-    for mode in ("callback", "mapped", "reader"):
+    for mode in ("mapped", "reader"):
         check(mode, filename, ["ERROR"])
 
 separator_sources = {
@@ -164,8 +162,7 @@ for separator_label, separator in [("vt", "\v"), ("ff", "\f")]:
         for label, encoding, bom in [("latin1", "latin-1", b"")] + encodings:
             filename = f"separators-{kind}-{separator_label}-{label}.adb"
             Path(filename).write_bytes(bom + source.encode(encoding))
-            for mode in ("callback", "mapped"):
-                check(mode, filename, expected)
+            check("mapped", filename, expected)
             if encoding == "utf-8":
                 check("reader", filename, expected)
 
@@ -202,8 +199,7 @@ for ending, newline in [("lf", "\n"), ("cr", "\r"),
         for label, encoding, bom in [("latin1", "latin-1", b"")] + encodings:
             filename = f"comments-{kind}-{ending}-{label}.adb"
             Path(filename).write_bytes(bom + source.encode(encoding))
-            for mode in ("callback", "mapped"):
-                check(mode, filename, expected)
+            check("mapped", filename, expected)
             if encoding == "utf-8":
                 check("reader", filename, expected)
 
@@ -225,8 +221,7 @@ for label, data in [
 ]:
     filename = label + ".adb"
     Path(filename).write_bytes(data)
-    for mode in ("callback", "mapped"):
-        check(mode, filename, ["ERROR"])
+    check("mapped", filename, ["ERROR"])
 
 check("reader-error", "unicode-utf8.adb", ["ERROR"])
 tree = Path("tree")

@@ -1,0 +1,5 @@
+project Leaf is
+   for Source_Dirs use ("leaf");
+   for Object_Dir use "leaf-obj";
+   for Interfaces use ("exposed.ads");
+end Leaf;

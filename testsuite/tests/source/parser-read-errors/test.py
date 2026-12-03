@@ -32,3 +32,12 @@ if os.name == "posix" and os.geteuid() != 0:
         path.chmod(permissions)
 
 print("read failures handled")
+
+# Parse failures stay quiet by default and remain failures with tracing on.
+check("mapped", "missing_with_name.adb")
+bnr.run(["./main", "mapped", "missing_with_name.adb", "parsed", "parser.log"],
+        output="run.out")
+assert Path("run.out").read_text() == "unparsed\n"
+trace = Path("parser.log").read_text()
+assert "with clause is missing a unit identifier" in trace, trace
+print("parser errors traced on request")

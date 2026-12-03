@@ -1,58 +1,80 @@
 ===== FILE function.adb=====
 Loading files-to-parse/function.adb
-Unit name: My_Function
+Unit name: MY_FUNCTION
+
+===== FILE generic_characters.ads=====
+Loading files-to-parse/generic_characters.ads
+Unit name: CHARACTER_DEFAULTS
+
+===== FILE generic_numeric_literals.ads=====
+Loading files-to-parse/generic_numeric_literals.ads
+Unit name: NUMERIC_DEFAULTS
+
+===== FILE generic_qualified_character.ads=====
+Loading files-to-parse/generic_qualified_character.ads
+Unit name: QUALIFIED_CHARACTER_DEFAULT
 
 ===== FILE generics_function.ads=====
 Loading files-to-parse/generics_function.ads
-Withed unit name: Toto
+Unit name: MY_GENERIC_FUNCTION
+Withed unit name: A
 Withed unit name: A.Titi
 Withed unit name: A.Titi.Tata
-Unit name: My_Generic_Function
+Withed unit name: Toto
 
 ===== FILE generics_function_alone.ads=====
 Loading files-to-parse/generics_function_alone.ads
-Unit name: My_Generic_Function
+Unit name: MY_GENERIC_FUNCTION
 
 ===== FILE generics_package.ads=====
 Loading files-to-parse/generics_package.ads
-Withed unit name: Toto
+Unit name: GNATCOLL.POOLS
+Withed unit name: A
 Withed unit name: A.Titi
 Withed unit name: A.Titi.Tata
-Unit name: GNATCOLL.Pools
+Withed unit name: GNATCOLL
+Withed unit name: Toto
 
 ===== FILE generics_package_alone.ads=====
 Loading files-to-parse/generics_package_alone.ads
-Unit name: My_Package.Sub_Package
+Unit name: MY_PACKAGE.SUB_PACKAGE
+Withed unit name: My_Package
 
 ===== FILE generics_procedure.ads=====
 Loading files-to-parse/generics_procedure.ads
-Withed unit name: Toto
+Unit name: MY_GENERIC_PROCEDURE
+Withed unit name: A
 Withed unit name: A.Titi
 Withed unit name: A.Titi.Tata
-Unit name: My_Generic_Procedure
+Withed unit name: Toto
 
 ===== FILE generics_procedure_alone.ads=====
 Loading files-to-parse/generics_procedure_alone.ads
-Unit name: My_Generic_Procedure
+Unit name: MY_GENERIC_PROCEDURE
 
 ===== FILE iso_8859_1.adb=====
 Loading files-to-parse/iso_8859_1.adb
-Unit name: My_Package_Body
+Unit name: MY_PACKAGE_BODY
 
 ===== FILE line-break.ads=====
 Loading files-to-parse/line-break.ads
-Withed unit name: Line.Break
+Unit name: ANOTHER.LINE.BREAK
+Withed unit name: A
 Withed unit name: A.B
 Withed unit name: A.B.C
-Unit name: Another.Line.Break
+Withed unit name: Another
+Withed unit name: Another.Line
+Withed unit name: Line
+Withed unit name: Line.Break
 
 ===== FILE long-package-name.ads=====
 Loading files-to-parse/long-package-name.ads
-Unit name: Looooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooong.
+Unit name: LOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOONG.
+Withed unit name: Looooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooong
 
 ===== FILE multi-units.ads=====
 Loading files-to-parse/multi-units.ads
-Unit name: First_Package
+Unit name: FIRST_PACKAGE
 
 ===== FILE no_body_pragma.adb=====
 Loading files-to-parse/no_body_pragma.adb
@@ -60,76 +82,85 @@ No body source file
 
 ===== FILE package.ads=====
 Loading files-to-parse/package.ads
-Unit name: My_Package
+Unit name: MY_PACKAGE
 
 ===== FILE package_body.adb=====
 Loading files-to-parse/package_body.adb
-Unit name: My_Package
+Unit name: MY_PACKAGE
 
 ===== FILE private_procedure.ads=====
 Loading files-to-parse/private_procedure.ads
-Unit name: My_Private_Procedure
+Unit name: MY_PRIVATE_PROCEDURE
 
 ===== FILE procedure.adb=====
 Loading files-to-parse/procedure.adb
-Unit name: Call
+Unit name: CALL
 
 ===== FILE procedure_no_args.ads=====
 Loading files-to-parse/procedure_no_args.ads
-Unit name: Call
+Unit name: CALL
 
 ===== FILE protected.adb=====
 Loading files-to-parse/protected.adb
-Unit name: My_Protected_Body
-Separate from: Parent_Unit
+Unit name: MY_PROTECTED_BODY
+Separate from: PARENT_UNIT
 
 ===== FILE quoted-operators-generic-function.ads=====
 Loading files-to-parse/quoted-operators-generic-function.ads
+Unit name: APPLY_OPERATORS
 Withed unit name: Dependency
-Unit name: Apply_Operators
 
 ===== FILE quoted-operators-generic-package.ads=====
 Loading files-to-parse/quoted-operators-generic-package.ads
+Unit name: GENERIC_OPERATORS
 Withed unit name: Dependency
-Unit name: Generic_Operators
 
 ===== FILE quoted-operators-invalid-generic.ads=====
 Loading files-to-parse/quoted-operators-invalid-generic.ads
+Parsing failed
 
 ===== FILE quoted-operators-invalid-subunit.adb=====
 Loading files-to-parse/quoted-operators-invalid-subunit.adb
+Parsing failed
 
 ===== FILE quoted-operators-invalid.adb=====
 Loading files-to-parse/quoted-operators-invalid.adb
+Parsing failed
 
 ===== FILE quoted-operators-invalid.ads=====
 Loading files-to-parse/quoted-operators-invalid.ads
+Parsing failed
 
 ===== FILE quoted-operators-package.ads=====
 Loading files-to-parse/quoted-operators-package.ads
+Unit name: OPERATORS
 Withed unit name: Dependency
-Unit name: Operators
 
 ===== FILE quoted-operators-package_body.adb=====
 Loading files-to-parse/quoted-operators-package_body.adb
+Unit name: OPERATORS
 Withed unit name: Dependency
-Unit name: Operators
 
 ===== FILE separate.adb=====
 Loading files-to-parse/separate.adb
-Unit name: My_Procedure
-Separate from: Toto.S_Unit
+Unit name: MY_PROCEDURE
+Separate from: TOTO.S_UNIT
 
 ===== FILE space.adb=====
 Loading files-to-parse/space.adb
+Unit name: MY_PACKAGE.SUBPACKAGE
+Withed unit name: A
+Withed unit name: A.B
 Withed unit name: A.B.C
+Withed unit name: D
+Withed unit name: D.E
 Withed unit name: D.E.F
-Unit name: My_Package.Subpackage
+Withed unit name: My_Package
 
 ===== FILE task_body.adb=====
 Loading files-to-parse/task_body.adb
-Unit name: My_Body_Task
-Separate from: Parent_Unit
+Unit name: MY_BODY_TASK
+Separate from: PARENT_UNIT
 
 ===== FILE upper-case.adb=====
 Loading files-to-parse/upper-case.adb
@@ -137,13 +168,21 @@ Unit name: TESTS
 
 ===== FILE with.ads=====
 Loading files-to-parse/with.ads
+Unit name: MY_PACKAGE
+Withed unit name: A
+Withed unit name: A.B
 Withed unit name: A.B.C
+Withed unit name: D
+Withed unit name: D.E
 Withed unit name: D.E.F
+Withed unit name: H
 Withed unit name: H.I
 Withed unit name: J
+Withed unit name: J.Toto
 Withed unit name: J.Toto.Wonderful
 Withed unit name: K
 Withed unit name: L
 Withed unit name: M
+Withed unit name: N
+Withed unit name: N.O
 Withed unit name: N.O.P
-Unit name: My_Package

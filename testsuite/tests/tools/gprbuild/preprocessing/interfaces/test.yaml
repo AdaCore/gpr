@@ -1,0 +1,2 @@
+description: Validate project interfaces only for imports enabled by preprocessing
+driver: python_script

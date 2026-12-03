@@ -1,0 +1,5 @@
+disabled
+enabled
+app.gpr: error: unit "CLIENT" can not import unit "SECRET":
+ it is not part of the interfaces of the project Leaf
+[Ada Compile] client.adb (app.gpr) failed.

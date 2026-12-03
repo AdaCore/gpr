@@ -102,12 +102,18 @@ package GPR2.Build.Actions.Process.Compile.Ada is
    --  and returns False if it cannot be parsed.
 
    function ALI_Withed_From_Spec
-     (Self : Object) return GPR2.Containers.Name_Set
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
    with Inline, Pre => Self.ALI_Is_Parsed;
+   --  Imports recorded for the spec, including unresolved imports. If
+   --  Explicit_Only is True, excludes implicit imports from Z lines.
 
    function ALI_Withed_From_Body
-     (Self : Object) return GPR2.Containers.Name_Set
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
    with Inline, Pre => Self.ALI_Is_Parsed;
+   --  Imports recorded for the body, including unresolved imports. If
+   --  Explicit_Only is True, excludes implicit imports from Z lines.
 
    function ALI_Dependencies
      (Self : Object) return GPR2.Build.Dependencies.Set
@@ -131,23 +137,37 @@ package GPR2.Build.Actions.Process.Compile.Ada is
    overriding function Extended (Self : Object) return Object;
 
    function Withed_Units
-     (Self      : in out Object;
-      All_Units : Boolean := True) return Containers.Name_Set;
-   --  Provides the units that are referenced on the 'W' line of the ALI files
-   --  if All_Units is positionned then it is simply the union of the withed
-   --  unit from both the spec and body part of the compilation unit.
-   --  Otherwise only the units withed by the main part of the compilation unit
-   --  are provided.
+     (Self          : in out Object;
+      All_Units     : Boolean := True;
+      Explicit_Only : Boolean := False) return Containers.Name_Set;
+   --  Provides resolved units referenced on W/Y/Z lines of the ALI file.
+   --  If All_Units is True, returns the union of imports from the spec and
+   --  body; otherwise returns only imports from the main part of the unit.
+   --  If Explicit_Only is True, includes only explicit withs (W lines) and
+   --  limited withs (Y lines), excluding implicit imports (Z lines).
+   --  Parses the ALI file if needed and returns an empty set on failure.
 
    function Withed_Units_From_Spec
-     (Self : in out Object) return Containers.Name_Set;
-   --  Provides the units that are referenced on the 'W' line of the ALI files
-   --  only for the spec part of the compilation unit.
+     (Self          : in out Object;
+      Explicit_Only : Boolean := False) return Containers.Name_Set;
+   --  Provides resolved units referenced on W/Y/Z lines of the ALI file only
+   --  for the spec part of the compilation unit.
+   --  If All_Units is True, returns the union of imports from the spec and
+   --  body; otherwise returns only imports from the main part of the unit.
+   --  If Explicit_Only is True, includes only explicit withs (W lines) and
+   --  limited withs (Y lines), excluding implicit imports (Z lines).
+   --  Parses the ALI file if needed and returns an empty set on failure.
 
    function Withed_Units_From_Body
-     (Self : in out Object) return Containers.Name_Set;
-   --  Provides the units that are referenced on the 'W' line of the ALI files
-   --  only for the body part of the compilation unit.
+     (Self          : in out Object;
+      Explicit_Only : Boolean := False) return Containers.Name_Set;
+   --  Provides resolved units referenced on W/Y/Z lines of the ALI file only
+   --  for the body part of the compilation unit.
+   --  If All_Units is True, returns the union of imports from the spec and
+   --  body; otherwise returns only imports from the main part of the unit.
+   --  If Explicit_Only is True, includes only explicit withs (W lines) and
+   --  limited withs (Y lines), excluding implicit imports (Z lines).
+   --  Parses the ALI file if needed and returns an empty set on failure.
 
    function Spec_Needs_Body (Self : in out Object) return Boolean;
    --  Returns whether or not the associated ALI files mentions importing the
@@ -235,12 +255,14 @@ private
    is (Self.ALI_Object.Path_Name);
 
    function ALI_Withed_From_Spec
-     (Self : Object) return GPR2.Containers.Name_Set
-   is (Self.ALI_Object.Withed_From_Spec);
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
+   is (Self.ALI_Object.Withed_From_Spec (Explicit_Only));
 
    function ALI_Withed_From_Body
-     (Self : Object) return GPR2.Containers.Name_Set
-   is (Self.ALI_Object.Withed_From_Body);
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
+   is (Self.ALI_Object.Withed_From_Body (Explicit_Only));
 
    function ALI_Dependencies
      (Self : Object) return GPR2.Build.Dependencies.Set
