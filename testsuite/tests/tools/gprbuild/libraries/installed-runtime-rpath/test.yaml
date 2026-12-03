@@ -1,5 +1,6 @@
-description: Ada runtime paths stay absolute for installed shared libraries
-  and executables, while project library paths and RPATH opt-outs are preserved.
+description: Ada runtime RPATHs include absolute paths for installation and
+  relative fallbacks for cross linking, while project library paths and RPATH
+  opt-outs are preserved.
 driver: python_script
 control:
   - [SKIP, "'linux' not in env.host.platform", "Requires Linux ELF libraries"]
