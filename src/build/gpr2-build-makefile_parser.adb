@@ -416,8 +416,7 @@ package body GPR2.Build.Makefile_Parser is
    function Dependencies
      (Makefile  : GPR2.Path_Name.Object;
       Object    : GPR2.Path_Name.Object;
-      Dep_Names : in out GPR2.Containers.Filename_Set;
-      Strict    : Boolean := False) return Boolean
+      Dep_Names : in out GPR2.Containers.Filename_Set) return Boolean
    is
       Reader      : GB.Reader := GB.Open (String (Makefile.Value));
       Header      : Character := ASCII.NUL;
@@ -530,16 +529,7 @@ package body GPR2.Build.Makefile_Parser is
            (Traces,
             "Makefile parser error: " & Ada.Exceptions.Exception_Message (E));
          GB.Finalize (Reader);
-         if Strict then
-            raise Scan_Makefile_Error with
-              "dependency file " & String (Makefile.Simple_Name)
-              & " has wrong format"
-              & (if Ada.Exceptions.Exception_Message (E)'Length /= 0
-                 then " : " & Ada.Exceptions.Exception_Message (E)
-                 else "");
-         else
-            return False;
-         end if;
+         return False;
    end Dependencies;
 
 end GPR2.Build.Makefile_Parser;

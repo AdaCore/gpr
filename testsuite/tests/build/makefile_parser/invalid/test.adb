@@ -1,11 +1,7 @@
-with Ada.Exceptions;
-
 with GPR2;
 with GPR2.Build.Makefile_Parser;
 with GPR2.Containers;
 with GPR2.Path_Name;
-
-with GNATCOLL.Utils;
 
 with Test_Assert; use Test_Assert;
 
@@ -23,27 +19,12 @@ function Test return Integer is
       Assert (Path.Exists, "Fixture exists: " & Name);
       Deps.Include ("existing.h");
 
-      for Strict in Boolean loop
-         begin
-            Assert
-              (not Parser.Dependencies
-                 (Path, Object_File, Deps, Strict => Strict),
-               "Reject " & Name);
-            Assert (not Strict, "Strict parsing must raise: " & Name);
-         exception
-            when E : others =>
-               Assert (Strict, "Only strict parsing raises: " & Name);
-               Assert
-                 (GNATCOLL.Utils.Starts_With
-                    (Ada.Exceptions.Exception_Message (E),
-                     "dependency file " & String (Path.Simple_Name)
-                     & " has wrong format"),
-                  "Report dependency parsing error: " & Name);
-         end;
-         Assert
-           (Integer (Deps.Length) = 1 and then Deps.Contains ("existing.h"),
-            "Preserve caller entries without partial results: " & Name);
-      end loop;
+      Assert
+        (not Parser.Dependencies (Path, Object_File, Deps),
+         "Reject " & Name);
+      Assert
+        (Integer (Deps.Length) = 1 and then Deps.Contains ("existing.h"),
+         "Preserve caller entries without partial results: " & Name);
    end Check_Invalid;
 begin
    Check_Invalid ("empty");

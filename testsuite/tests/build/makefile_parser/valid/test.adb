@@ -1,4 +1,3 @@
-with Ada.Exceptions;
 with Ada.Text_IO; use Ada.Text_IO;
 
 with GPR2; use GPR2;
@@ -8,7 +7,6 @@ with GPR2.Path_Name;
 
 with GNATCOLL.OS; use GNATCOLL.OS;
 with GNATCOLL.OS.Constants;
-with GNATCOLL.Utils; use GNATCOLL.Utils;
 
 with Test_Assert; use Test_Assert;
 
@@ -108,7 +106,7 @@ begin
    Nb_Dep := 2;
    Assert
      (GPR2.Build.Makefile_Parser.Dependencies
-        (Makefile_Toto_5_04a1, Object_Foo, All_Deps, Strict => True),
+        (Makefile_Toto_5_04a1, Object_Foo, All_Deps),
       "Parsing " & String (Makefile_Toto_5_04a1.Simple_Name));
    Assert
      (Integer (All_Deps.Length), Nb_Dep,
@@ -123,7 +121,7 @@ begin
    Nb_Dep := 2;
    Assert
      (GPR2.Build.Makefile_Parser.Dependencies
-        (Makefile_Toto_7_X_2, Object_Foo, All_Deps, Strict => True),
+        (Makefile_Toto_7_X_2, Object_Foo, All_Deps),
       "Parsing " & String (Makefile_Toto_7_X_2.Simple_Name));
    Assert
      (Integer (All_Deps.Length), Nb_Dep,
@@ -143,7 +141,7 @@ begin
    end if;
    Assert
      (GPR2.Build.Makefile_Parser.Dependencies
-        (Makefile_Toto_RP, Object_Foo, All_Deps, Strict => True),
+        (Makefile_Toto_RP, Object_Foo, All_Deps),
       "Parsing " & String (Makefile_Toto_RP.Simple_Name));
    Assert
      (Integer (All_Deps.Length), Nb_Dep,
@@ -166,23 +164,10 @@ begin
    Put_Line ("Step 4 - Error test : wrong object name in makefile");
    All_Deps.Clear;
    Nb_Dep := 0;
-   declare
-      Error : constant String :=
-                "dependency file " & String (Makefile_Toto_Error1.Simple_Name)
-                & " has wrong format : expected object file name foo.o,"
-                & " got wrong.o";
-   begin
-      Assert
-        (not GPR2.Build.Makefile_Parser.Dependencies
-           (Makefile_Toto_Error1, Object_Foo, All_Deps, Strict => True),
-         "Parsing " & String (Makefile_Toto_Error1.Simple_Name));
-   exception
-      when E : others =>
-         Assert
-           (Ada.Exceptions.Exception_Message (E) = Error,
-            "expected : <" & Error & ">, got : <"
-            & Ada.Exceptions.Exception_Message (E) & ">");
-   end;
+   Assert
+     (not GPR2.Build.Makefile_Parser.Dependencies
+        (Makefile_Toto_Error1, Object_Foo, All_Deps),
+      "Parsing " & String (Makefile_Toto_Error1.Simple_Name));
    Assert
      (Integer (All_Deps.Length), Nb_Dep,
       "contains the right number of dependencies :" & Nb_Dep'Img);
@@ -190,22 +175,10 @@ begin
    Put_Line ("Step 5 - Error test : line with data but no object name");
    All_Deps.Clear;
    Nb_Dep := 0;
-   declare
-      Error : constant String :=
-                "dependency file " & String (Makefile_Toto_Error2.Simple_Name)
-                & " has wrong format : no colon";
-   begin
-      Assert
-        (not GPR2.Build.Makefile_Parser.Dependencies
-           (Makefile_Toto_Error2, Object_Foo, All_Deps, Strict => True),
-         "Parsing " & String (Makefile_Toto_Error2.Simple_Name));
-   exception
-      when E : others =>
-         Assert
-           (Ada.Exceptions.Exception_Message (E) = Error,
-            "expected : <" & Error & ">, got : <"
-            & Ada.Exceptions.Exception_Message (E) & ">");
-   end;
+   Assert
+     (not GPR2.Build.Makefile_Parser.Dependencies
+        (Makefile_Toto_Error2, Object_Foo, All_Deps),
+      "Parsing " & String (Makefile_Toto_Error2.Simple_Name));
    Assert
      (Integer (All_Deps.Length), Nb_Dep,
       "contains the right number of dependencies :" & Nb_Dep'Img);
@@ -213,22 +186,10 @@ begin
    Put_Line ("Step 5 - Error test : line with data but no object name 2");
    All_Deps.Clear;
    Nb_Dep := 0;
-   declare
-      Error : constant String :=
-                "dependency file " & String (Makefile_Toto_Error3.Simple_Name)
-                & " has wrong format : no colon";
-   begin
-      Assert
-        (not GPR2.Build.Makefile_Parser.Dependencies
-           (Makefile_Toto_Error3, Object_Foo, All_Deps, Strict => True),
-         "Parsing " & String (Makefile_Toto_Error3.Simple_Name));
-   exception
-      when E : others =>
-         Assert
-           (Ada.Exceptions.Exception_Message (E) = Error,
-            "expected : <" & Error & ">, got : <"
-            & Ada.Exceptions.Exception_Message (E) & ">");
-   end;
+   Assert
+     (not GPR2.Build.Makefile_Parser.Dependencies
+        (Makefile_Toto_Error3, Object_Foo, All_Deps),
+      "Parsing " & String (Makefile_Toto_Error3.Simple_Name));
    Assert
      (Integer (All_Deps.Length), Nb_Dep,
       "contains the right number of dependencies :" & Nb_Dep'Img);
@@ -236,22 +197,10 @@ begin
    Put_Line ("Step 6 - Error test : line separator without dependencies");
    All_Deps.Clear;
    Nb_Dep := 0;
-   declare
-      Error : constant String :=
-                "dependency file " & String (Makefile_Toto_Error4.Simple_Name)
-                & " has wrong format";
-   begin
-      Assert
-        (not GPR2.Build.Makefile_Parser.Dependencies
-           (Makefile_Toto_Error4, Object_Foo, All_Deps, Strict => True),
-         "Parsing " & String (Makefile_Toto_Error4.Simple_Name));
-   exception
-      when E : others =>
-         Assert
-           (Starts_With (Ada.Exceptions.Exception_Message (E), Error),
-            "expected : <" & Error & ">, got : <"
-            & Ada.Exceptions.Exception_Message (E) & ">");
-   end;
+   Assert
+     (not GPR2.Build.Makefile_Parser.Dependencies
+        (Makefile_Toto_Error4, Object_Foo, All_Deps),
+      "Parsing " & String (Makefile_Toto_Error4.Simple_Name));
    Assert
      (Integer (All_Deps.Length), Nb_Dep,
       "contains the right number of dependencies :" & Nb_Dep'Img);
@@ -261,7 +210,7 @@ begin
    Nb_Dep := 4;
    Assert
      (GPR2.Build.Makefile_Parser.Dependencies
-        (Makefile_Toto_MLCL, Object_Foo, All_Deps, Strict => True),
+        (Makefile_Toto_MLCL, Object_Foo, All_Deps),
       "Parsing " & String (Makefile_Toto_MLCL.Simple_Name));
    Assert
      (Integer (All_Deps.Length), Nb_Dep,
@@ -279,7 +228,7 @@ begin
    All_Deps.Clear;
    Assert
      (GPR2.Build.Makefile_Parser.Dependencies
-        (Makefile_Toto_EC, Object_Foo, All_Deps, Strict => True),
+        (Makefile_Toto_EC, Object_Foo, All_Deps),
       "Parsing " & String (Makefile_Toto_EC.Simple_Name));
    if Is_Windows_Host then
       Nb_Dep := 3;
