@@ -16,6 +16,18 @@ package GPR2.Build.Jobserver is
 
    type Object is tagged limited private;
 
+   type Token_Callback is access protected procedure;
+
+   procedure Set_Token_Callback
+     (Self : in out Object; Callback : Token_Callback);
+   --  Register Callback for future valid token deliveries. After registration,
+   --  call Request_Token to check for a token that was already available.
+   --  The callback runs under the token holder's lock and must not block or
+   --  call back into Self.
+   --  Pass null to unregister. On return, no previous callback is running or
+   --  can start, so its target can safely leave scope. The caller must
+   --  unregister before the callback target is destroyed.
+
    function Is_Available (Self : Object) return Boolean;
    --  Tell if a make job server is available
 
@@ -77,12 +89,16 @@ private
       --  Used by the Token_Reader to store a newly available token and its
       --  validity.
 
+      procedure Set_Callback (Callback : Token_Callback);
+      --  Serialize callback changes with token delivery and notification
+
    private
       Token         : Character := ASCII.NUL;
       Is_Available  : Boolean := False;
       Is_Processing : Boolean := False;
       Has_Event     : Boolean := False;
       Event         : Wake_Up_Reason;
+      On_Token      : Token_Callback := null;
    end Token_Holder;
 
    type Token_Reader_Access is access Token_Reader;

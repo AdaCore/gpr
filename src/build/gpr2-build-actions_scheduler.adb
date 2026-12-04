@@ -28,6 +28,7 @@ with GPR2.Build.Actions.Thread;
 with GPR2.Build.Actions.Process.Compile;
 with GPR2.Build.Actions.Process.Link;
 with GPR2.Build.Actions.Process.Post_Bind;
+with GPR2.Build.Actions_Scheduler.Notifications;
 with GPR2.Build.Response_Files;
 with GPR2.Build.Tree_Db;
 with GPR2.Reporter;
@@ -43,6 +44,9 @@ package body GPR2.Build.Actions_Scheduler is
 
    package GDG renames GNATCOLL.Directed_Graph;
    package GOP renames GNATCOLL.OS.Process;
+
+   package Scheduling_Notifications renames
+     GPR2.Build.Actions_Scheduler.Notifications;
 
    function Effective_Job_Number (N : Natural) return Natural;
    --  If N = 0 return the number of CPUs otherwise return N.
@@ -813,16 +817,11 @@ package body GPR2.Build.Actions_Scheduler is
       Runner_Check_Period : constant Duration := 1.0;
       --  Interval between dead-runner checks
 
-      protected Collect_Signal is
-         entry Wait;
-         --  Wait for a completion and reset the signal
-
-         procedure Signal;
-         --  Wake the main loop
-      private
-         Signalled : Boolean := False;
-      end Collect_Signal;
-      --  Wake the scheduler when an action completes
+      Notifications  : Scheduling_Notifications.Object (Make_JS'Access);
+      Collect_Signal : constant Scheduling_Notifications.Signal_Access :=
+        Notifications.Get_Signal;
+      --  Wake the scheduler when an action completes or a token arrives.
+      --  The signal is latched so neither event is lost before the wait.
 
       Script_FD  : GNATCOLL.OS.FS.File_Descriptor := FS.Null_FD;
       Script_Dir : Path_Name.Object;
@@ -974,22 +973,6 @@ package body GPR2.Build.Actions_Scheduler is
 
          return -1;
       end Available_Slot;
-
-      --------------------
-      -- Collect_Signal --
-      --------------------
-
-      protected body Collect_Signal is
-         entry Wait when Signalled is
-         begin
-            Signalled := False;
-         end Wait;
-
-         procedure Signal is
-         begin
-            Signalled := True;
-         end Signal;
-      end Collect_Signal;
 
       ---------------------------
       -- Compilation_Directory --
@@ -1437,6 +1420,8 @@ package body GPR2.Build.Actions_Scheduler is
       end if;
 
       Context.Graph.Start_Iterator (Enable_Visiting_State => True);
+
+      Notifications.Register_Token_Callback;
 
       loop
          --  Launch as many process as possible
