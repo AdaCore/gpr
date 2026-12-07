@@ -35,11 +35,11 @@ package body GPR2.Project.Tree.Inspect is
       Display_Packages          : Boolean := False;
       Display_Variables         : Boolean := False)
    is
-      Object_Search_Paths : GPR2.Containers.Value_Set;
+      Object_Search_Paths : GPR2.Containers.Filename_Set;
       --  Object search-paths, global array with all project's object
       --  directories and the possible runtime object directory.
 
-      Source_Search_Paths : GPR2.Containers.Value_Set;
+      Source_Search_Paths : GPR2.Containers.Filename_Set;
       --  Sources search-paths, global array with all project's sources
       --  directories.
 
@@ -57,7 +57,8 @@ package body GPR2.Project.Tree.Inspect is
          Parent : Project.View.Object);
       --  Project information (name, kind, ...)
 
-      function To_JSON_Array (A : GPR2.Containers.Value_Set) return JSON_Array;
+      function To_JSON_Array
+        (A : GPR2.Containers.Filename_Set) return JSON_Array;
 
       function Image (Kind : Project_Kind) return String;
       --  Returns the Kind only
@@ -279,15 +280,16 @@ package body GPR2.Project.Tree.Inspect is
                String (View.Object_Directory.Dir_Name));
 
             Object_Search_Paths.Include
-              (String (View.Object_Directory.Dir_Name));
+              (Filename_Type (View.Object_Directory.Dir_Name));
 
             if View.Kind in With_Source_Dirs_Kind then
                declare
-                  Src_Array : GPR2.Containers.Value_Set;
+                  Src_Array : GPR2.Containers.Filename_Set;
                begin
                   for S of View.Source_Directories loop
-                     Source_Search_Paths.Include (S.String_Value);
-                     Src_Array.Include (S.String_Value);
+                     Source_Search_Paths.Include
+                       (Filename_Type (S.String_Value));
+                     Src_Array.Include (Filename_Type (S.String_Value));
                   end loop;
 
                   Set_Field
@@ -586,12 +588,12 @@ package body GPR2.Project.Tree.Inspect is
       -------------------
 
       function To_JSON_Array
-        (A : GPR2.Containers.Value_Set) return JSON_Array
+        (A : GPR2.Containers.Filename_Set) return JSON_Array
       is
          Res : JSON_Array;
       begin
          for S of A loop
-            Append (Res, Create (S));
+            Append (Res, Create (String (S)));
          end loop;
 
          return Res;
@@ -623,10 +625,10 @@ package body GPR2.Project.Tree.Inspect is
 
          if Tree.Has_Runtime_Project then
             Object_Search_Paths.Include
-              (String (Tree.Runtime_Project.Object_Directory.Dir_Name));
+              (Filename_Type (Tree.Runtime_Project.Object_Directory.Dir_Name));
 
             for S of Tree.Runtime_Project.Source_Directories loop
-               Source_Search_Paths.Include (String (S.Dir_Name));
+               Source_Search_Paths.Include (Filename_Type (S.Dir_Name));
             end loop;
          end if;
 

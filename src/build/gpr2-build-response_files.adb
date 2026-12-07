@@ -4,6 +4,8 @@
 --  SPDX-License-Identifier: Apache-2.0 WITH LLVM-Exception
 --
 
+with GPR2.Utils.File_IO;
+
 package body GPR2.Build.Response_Files is
 
    function Format (Arg : String) return String;
@@ -124,7 +126,8 @@ package body GPR2.Build.Response_Files is
       --  Recompute the command line with the response file
       Cmd_Line.Recompute_For_Response_File
         (True,
-         "@" & Self.Primary_Path.String_Value);
+         "@"
+         & GPR2.Utils.File_IO.Native_Path (Self.Primary_Path.String_Value));
    end Create_Binder;
 
    ---------------------
@@ -150,7 +153,8 @@ package body GPR2.Build.Response_Files is
       --  Recompute the command line with the response file
       Cmd_Line.Recompute_For_Response_File
         (True,
-         "@" & Self.Primary_Path.String_Value);
+         "@"
+         & GPR2.Utils.File_IO.Native_Path (Self.Primary_Path.String_Value));
    end Create_Compiler;
 
    -------------------
@@ -211,7 +215,9 @@ package body GPR2.Build.Response_Files is
          Write
            (Self.Secondary_FD,
             Self.Secondary_Content,
-            Format (Self.Primary_Path.String_Value));
+            Format
+              (GPR2.Utils.File_IO.Native_Path
+                 (Self.Primary_Path.String_Value)));
          New_Line (Self.Secondary_FD, Self.Secondary_Content);
 
          for Other of Cmd_Line.Argument_List (Build.Command_Line.Other) loop
@@ -228,8 +234,11 @@ package body GPR2.Build.Response_Files is
         (Clear_Other   => Self.Has_Secondary_Response_File,
          Resp_File_Arg =>
            (if not Self.Has_Secondary_Response_File
-            then Resp_File_Prefix & Self.Primary_Path.String_Value
-            else Resp_File_Prefix & Self.Secondary_Path.String_Value));
+            then Resp_File_Prefix
+              & GPR2.Utils.File_IO.Native_Path (Self.Primary_Path.String_Value)
+            else Resp_File_Prefix
+              & GPR2.Utils.File_IO.Native_Path
+                  (Self.Secondary_Path.String_Value)));
    end Create_Linker;
 
    ------------

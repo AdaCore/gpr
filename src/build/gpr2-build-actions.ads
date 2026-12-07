@@ -279,10 +279,11 @@ package GPR2.Build.Actions is
    type Temp_File_Scope is (Local, Global);
 
    function Get_Or_Create_Temp_File
-     (Self      : in out Object'Class;
-      Purpose   : Filename_Type;
-      Scope     : Temp_File_Scope;
-      Extension : Simple_Name := ".tmp") return Tree_Db.Temp_File;
+     (Self         : in out Object'Class;
+      Purpose      : Filename_Type;
+      Scope        : Temp_File_Scope;
+      Extension    : Simple_Name := ".tmp";
+      Bounded_Path : Boolean := False) return Tree_Db.Temp_File;
    --  Create a temporary file. If the scope is local, it will be automatically
    --  recalled upon termination of the Action, otherwise the cleanup is done
    --  at the end of the DAG execution.
@@ -290,6 +291,9 @@ package GPR2.Build.Actions is
    --  If the temp file for the specified purpose already exists, path is set
    --  in the returned record but FD is set to Null_FD. Else FD is in write
    --  mode so can be used to generate the temp file.
+   --  Bounded_Path keeps generated names below the host runtime's limit for
+   --  tools whose own file operations cannot use extended paths. This may
+   --  require using the system temp directory instead of the object directory.
 
    procedure Cleanup_Temp_Files
      (Self : in out Object'Class;

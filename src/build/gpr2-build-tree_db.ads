@@ -322,11 +322,23 @@ package GPR2.Build.Tree_Db is
       Path : Filename_Type (1 .. Path_Len);
    end record;
 
+   function Create_Temp_File
+     (Self         : Object;
+      For_View     : GPR2.Project.View.Object;
+      Prefix       : Filename_Type;
+      Extension    : Simple_Name := ".tmp";
+      Bounded_Path : Boolean := False) return Temp_File
+   with Pre => For_View.Kind in With_Object_Dir_Kind;
+   --  Apply the build's temporary-directory selection for local and global
+   --  files. For bounded consumers, use the system temporary directory if
+   --  even a compact name cannot fit in the requested object directory.
+
    function Get_Or_Create_Temp_File
-     (Self      : Object;
-      For_View  : GPR2.Project.View.Object;
-      Purpose   : Simple_Name;
-      Extension : Simple_Name := ".tmp") return Temp_File
+     (Self         : Object;
+      For_View     : GPR2.Project.View.Object;
+      Purpose      : Simple_Name;
+      Extension    : Simple_Name := ".tmp";
+      Bounded_Path : Boolean := False) return Temp_File
    with Pre => For_View.Kind in With_Object_Dir_Kind;
 
    procedure Clear_Temp_Files (Self : Object);

@@ -293,7 +293,8 @@ class BaseDriver(DiffTestDriver):
             return match.group(0).lower()
 
         return super().output_refiners + [
-            ReplacePath(self.working_dir(), replacement=""),
+            (ReplacePathIgnoreCasing(self.working_dir(), replacement="")
+             if os.name == "nt" else ReplacePath(self.working_dir(), replacement="")),
             ReplacePathIgnoreCasing(gcc_install, replacement="<gcc>"),
             Substitute("c:<gcc>", replacement="<gcc>"),
             Substitute("\\", "/"),

@@ -1,0 +1,4 @@
+description:
+    Build, reuse and clean signatures and response files beyond Windows
+    MAX_PATH, with long source names and with a deep object directory
+driver: python_script

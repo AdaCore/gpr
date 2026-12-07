@@ -5,7 +5,6 @@
 --
 
 with GNATCOLL.Directed_Graph; use GNATCOLL.Directed_Graph;
-with GNATCOLL.OS.FSUtil;
 with GNATCOLL.OS.Temp;
 
 pragma Warnings (Off);
@@ -22,6 +21,7 @@ with GPR2.Project.Registry.Attribute;
 with GPR2.Project.View.Vector;
 with GPR2.Source_Reference;
 with GPR2.Tree_Internal;
+with GPR2.Utils.File_IO;
 
 ------------------------
 -- GPR2.Build.Tree_Db --
@@ -30,7 +30,6 @@ with GPR2.Tree_Internal;
 package body GPR2.Build.Tree_Db is
 
    package GOF renames GNATCOLL.OS.FS;
-   package GOT renames GNATCOLL.OS.Temp;
    package PRA renames GPR2.Project.Registry.Attribute;
    package PAI renames GPR2.Project.Attribute_Index;
 
@@ -327,7 +326,7 @@ package body GPR2.Build.Tree_Db is
             Dead     : Boolean with Unreferenced;
          begin
             for Temp of Data_Ref.Temp_Files loop
-               Dead := GNATCOLL.OS.FSUtil.Remove_File (String (Temp));
+               Dead := GPR2.Utils.File_IO.Remove_File (String (Temp));
             end loop;
 
             Data_Ref.Temp_Files.Clear;
@@ -399,6 +398,30 @@ package body GPR2.Build.Tree_Db is
       Self.File_Index :=
         GPR2.Utils.Hash.Load (Self.File_Index_Save_Path);
    end Create;
+
+   ----------------------
+   -- Create_Temp_File --
+   ----------------------
+
+   function Create_Temp_File
+     (Self         : Object;
+      For_View     : GPR2.Project.View.Object;
+      Prefix       : Filename_Type;
+      Extension    : Simple_Name := ".tmp";
+      Bounded_Path : Boolean := False) return Temp_File
+   is
+      Dir : constant String :=
+        (if Self.Build_Options.Use_Obj_Dir_As_Temp_Dir
+         then For_View.Object_Directory.String_Value
+         else GNATCOLL.OS.Temp.System_Temp_Dir);
+      File : constant GPR2.Utils.File_IO.Temp_File :=
+        GPR2.Utils.File_IO.Create_Temp_File
+          (String (Prefix), String (Extension), Dir, Bounded_Path);
+   begin
+      return (Path_Len => File.Path'Length,
+              FD       => File.FD,
+              Path     => Filename_Type (File.Path));
+   end Create_Temp_File;
 
    ---------------------
    -- Create_View_Dbs --
@@ -638,10 +661,11 @@ package body GPR2.Build.Tree_Db is
    -----------------------------
 
    function Get_Or_Create_Temp_File
-     (Self      : Object;
-      For_View  : GPR2.Project.View.Object;
-      Purpose   : Simple_Name;
-      Extension : Simple_Name := ".tmp") return Temp_File
+     (Self         : Object;
+      For_View     : GPR2.Project.View.Object;
+      Purpose      : Simple_Name;
+      Extension    : Simple_Name := ".tmp";
+      Bounded_Path : Boolean := False) return Temp_File
    is
       Data : constant View_Tables.View_Data_Ref :=
                View_Tables.Get_Ref (Self.Build_Dbs (For_View.Id));
@@ -658,20 +682,16 @@ package body GPR2.Build.Tree_Db is
          end;
       else
          declare
-            Dir    : constant String :=
-                       (if Self.Build_Options.Use_Obj_Dir_As_Temp_Dir
-                        then For_View.Object_Directory.String_Value
-                        else GNATCOLL.OS.Temp.System_Temp_Dir);
-            Handle : constant GOT.Temp_File_Handle :=
-                       GNATCOLL.OS.Temp.Create_Temp_File
-                         (Prefix      => String ("." & Purpose & "_"),
-                          Suffix      => String (Extension),
-                          Dir         => Dir,
-                          Auto_Close  => False);
+            File   : constant Temp_File :=
+                       Self.Create_Temp_File
+                         (For_View     => For_View,
+                          Prefix       => "." & Purpose,
+                          Extension    => Extension,
+                          Bounded_Path => Bounded_Path);
             Dest   : constant Filename_Type :=
-                       Filename_Type (GNATCOLL.OS.Temp.Path (Handle));
+                       File.Path;
             FD     : constant GOF.File_Descriptor :=
-                       GOT.File_Descriptor (Handle);
+                       File.FD;
 
             use type GOF.File_Descriptor;
          begin

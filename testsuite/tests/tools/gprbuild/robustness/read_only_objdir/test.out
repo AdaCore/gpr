@@ -7,7 +7,7 @@ $ gprclean -Pprj
 read only obj dir:
 $ chmod 0x555 obj/prj
 $ gprbuild -Pprj -p -j1 --temp-dir=obj
-Problem accessing the object directory for project "Prj"
+cannot create temporary file /obj/prj/.ada_inc_path.tmp
 [Ada Compile] pkg.ads (prj.gpr) failed.
 $ gprclean -Pprj -v
 
