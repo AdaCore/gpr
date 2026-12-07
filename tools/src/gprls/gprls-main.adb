@@ -106,28 +106,26 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    --     the status needs to be printed.
 
    function Unit_Name_To_Unit
-     (Tree : GPR2.Project.Tree.Object; Unit_Name : Name_Type)
-      return GPR2.Build.Compilation_Unit.Object;
+     (Unit_Name : Name_Type) return GPR2.Build.Compilation_Unit.Object;
    --  Return the compilation unit corresponding to the unit name in the given
    --  project tree.
    --  If not found, returns an undefined compilation unit.
 
    function Unit_Name_To_Ada_Compile_Action
-     (Tree : GPR2.Project.Tree.Object; Unit_Name : Name_Type)
-      return Actions.Process.Compile.Ada.Object;
+     (Unit_Name : Name_Type) return Actions.Process.Compile.Ada.Object;
    --  Return the Ada compile action corresponding to the unit name in the
    --  given project tree.
    --  If not found, returns an undefined action.
 
    function Source_To_Ada_Compile_Action
-     (Tree : GPR2.Project.Tree.Object; Source_Name : Filename_Type)
+     (Source_Name : Filename_Type)
       return Actions.Process.Compile.Ada.Object;
    --  Return the Ada compile action corresponding to the source file name in
    --  the given project tree.
    --  If not found, returns an undefined action.
 
    function Compute_Closure
-     (Tree : GPR2.Project.Tree.Object; Source_Name : Filename_Type)
+     (Source_Name : Filename_Type)
       return GPR2.Build.Tree_Db.Action_Sets.Set;
    --  Compute all the actions required to compile the given source file in
    --  the given project tree.
@@ -137,7 +135,7 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    ---------------------
 
    function Compute_Closure
-     (Tree : GPR2.Project.Tree.Object; Source_Name : Filename_Type)
+     (Source_Name : Filename_Type)
       return GPR2.Build.Tree_Db.Action_Sets.Set
    is
       use GPR2.Build.Tree_Db.Action_Sets;
@@ -147,7 +145,7 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
       Inserted    : Boolean := False;
       Unused_Curs : GPR2.Build.Tree_Db.Action_Sets.Cursor;
       Comp_Action : Actions.Process.Compile.Ada.Object :=
-        Source_To_Ada_Compile_Action (Tree, Source_Name);
+        Source_To_Ada_Compile_Action (Source_Name);
    begin
       Traces.Trace ("Computing Closure for " & String (Source_Name) & ":");
       if Comp_Action.Is_Defined then
@@ -179,7 +177,7 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
                for Withed_Unit of Comp_Action.Withed_Units loop
                   Traces.Trace ("  - with " & String (Withed_Unit));
                   Comp_Action :=
-                    Unit_Name_To_Ada_Compile_Action (Tree, Withed_Unit);
+                    Unit_Name_To_Ada_Compile_Action (Withed_Unit);
                   if Comp_Action.Is_Defined then
                      Include (To_Process, Comp_Action.UID);
                   end if;
@@ -325,7 +323,7 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    ----------------------------------
 
    function Source_To_Ada_Compile_Action
-     (Tree : GPR2.Project.Tree.Object; Source_Name : Filename_Type)
+     (Source_Name : Filename_Type)
       return Actions.Process.Compile.Ada.Object
    is
       use Actions.Process.Compile.Ada;
@@ -336,13 +334,13 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
         ("Searching the Ada compile action for source "
          & String (Source_Name));
 
-      for Action of Tree.Artifacts_Database.All_Actions loop
+      for Action of Opt.Tree.Artifacts_Database.All_Actions loop
          if Action in Actions.Process.Compile.Ada.Object'Class then
             declare
                Act : constant Actions.Process.Compile.Ada.Object :=
                  Actions.Process.Compile.Ada.Object (Action);
             begin
-               for Input of Tree.Artifacts_Database.Inputs (Act.UID) loop
+               for Input of Opt.Tree.Artifacts_Database.Inputs (Act.UID) loop
                   if Input in GPR2.Build.Artifacts.Source_Files.Object'Class
                     and then
                       (GPR2.Build.Artifacts.Source_Files.Object'Class (Input)
@@ -373,19 +371,18 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    -------------------------------------
 
    function Unit_Name_To_Ada_Compile_Action
-     (Tree : GPR2.Project.Tree.Object; Unit_Name : Name_Type)
-      return Actions.Process.Compile.Ada.Object
+     (Unit_Name : Name_Type) return Actions.Process.Compile.Ada.Object
    is
       use Actions.Process.Compile.Ada;
       use GPR2.Build.Compilation_Unit;
       CU : constant GPR2.Build.Compilation_Unit.Object :=
-        Unit_Name_To_Unit (Tree, Unit_Name);
+        Unit_Name_To_Unit (Unit_Name);
    begin
 
       Traces.Trace
         (" Searching the compile action for unit " & String (Unit_Name));
       if CU.Is_Defined then
-         for Action of Tree.Artifacts_Database.All_Actions loop
+         for Action of Opt.Tree.Artifacts_Database.All_Actions loop
             if Action in Actions.Process.Compile.Ada.Object'Class then
                declare
                   Act : constant Actions.Process.Compile.Ada.Object :=
@@ -411,14 +408,13 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    -----------------------
 
    function Unit_Name_To_Unit
-     (Tree : GPR2.Project.Tree.Object; Unit_Name : Name_Type)
-      return GPR2.Build.Compilation_Unit.Object
+     (Unit_Name : Name_Type) return GPR2.Build.Compilation_Unit.Object
    is
       use GPR2.Build.Compilation_Unit;
       CU : GPR2.Build.Compilation_Unit.Object;
    begin
 
-      for View of Tree.Ordered_Views loop
+      for View of Opt.Tree.Ordered_Views loop
          CU := View.Own_Unit (Unit_Name);
          if CU.Is_Defined then
             return CU;
@@ -479,11 +475,11 @@ begin
          if Opt.Closure_Mode then
             GPR2.Build.Tree_Db.Action_Sets.Union
               (Actions_Of_Interest,
-               Compute_Closure (Opt.Tree, Filename_Type (File)));
+               Compute_Closure (Filename_Type (File)));
          else
             declare
                Act : constant Actions.Process.Compile.Ada.Object :=
-                 Source_To_Ada_Compile_Action (Opt.Tree, Filename_Type (File));
+                 Source_To_Ada_Compile_Action (Filename_Type (File));
             begin
                if not Act.Is_Defined then
                   Opt.Tree.Reporter.Report
