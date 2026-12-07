@@ -10,6 +10,7 @@ with GNATCOLL.OS.FSUtil;
 with GNATCOLL.Traces;
 
 with GPR2.Build.Actions.Process.Ada_Bind;
+with GPR2.Build.Actions.Thread.Lib_Copy;
 with GPR2.Build.Artifacts.Key_Value;
 with GPR2.Build.Artifacts.Source_Files;
 with GPR2.Build.External_Options;
@@ -54,10 +55,10 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
       Idx     : Language_Id;
       Default : Value_Type) return Value_Type;
 
-   function Update_Binds_From_ALI (Self : in out Object)
+   function On_ALI_Updated (Self : in out Object)
      return Boolean;
-   --  Parse the ALI files and inform the bind actions that also depend on
-   --  this ALI file so that they can update their dependencies.
+   --  Parse the ALI files and inform the bind and copy_lib actions that also
+   --  depend on this ALI file so that they can update their dependencies.
 
    ----------------------
    -- Action_Parameter --
@@ -72,6 +73,23 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          return String (Self.Src_Name) & "@" & Idx_Image (Self.Index);
       end if;
    end Action_Parameter;
+
+   ---------------------
+   -- ALI_Has_Imports --
+   ---------------------
+
+   function ALI_Has_Imports (Self : in out Object) return Boolean is
+   begin
+      if not Self.ALI_Object.Parse then
+         Traces.Trace
+           ("Failed to parse the ALI file " &
+            Self.ALI_Object.Path_Name.String_Value);
+
+         return False;
+      end if;
+
+      return Self.ALI_Object.Has_Imports;
+   end ALI_Has_Imports;
 
    -------------------------
    -- Artifacts_Base_Name --
@@ -125,7 +143,7 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          then
             Self.Tree.Reporter.Report
               (GPR2.Message.Create
-                 (GPR2.Message.Error,
+                 (GPR2.Message.Critical_Error,
                   "unit """
                   & String (Self.CU.Name)
                   & """ can not import unit """
@@ -141,12 +159,13 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
             return False;
 
          elsif Self.Tree.Build_Options.No_Indirect_Imports
+           and then not CU_View.Is_Runtime
            and then not Self.View.Imports.Contains (CU_View)
            and then not Self.View.Limited_Imports.Contains (CU_View)
          then
             Self.Tree.Reporter.Report
               (GPR2.Message.Create
-                 (GPR2.Message.Error,
+                 (GPR2.Message.Critical_Error,
                   "unit """
                   & String (Self.CU.Name)
                   & """ cannot import unit """
@@ -174,16 +193,15 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
 
    procedure Change_Intf_Ali_File
      (Self : in out Object;
-      Path : Path_Name.Object)
-   is
-      From   : constant Artifacts.Files.Object := Self.Lib_Ali_File;
+      Path : Path_Name.Object) is
    begin
-      if From.Path = Path then
+      --  Usually already set by Initialize
+
+      if Self.Lib_Ali_File.Path = Path then
          return;
       end if;
 
       Self.Lib_Ali_File := Artifacts.Files.Create (Path);
-      Self.Tree.Replace_Artifact (From, Self.Lib_Ali_File);
    end Change_Intf_Ali_File;
 
    ---------------------
@@ -348,7 +366,7 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
 
       declare
          Units : constant GPR2.Containers.Name_Set :=
-                   Self.Withed_Units (False);
+                   Self.Withed_Units (All_Units => False);
       begin
          for Unit of Units loop
             --  Look for Unit Part naming exception and add it to the signature
@@ -806,6 +824,74 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
       end if;
    end Initialize;
 
+   --------------------
+   -- On_ALI_Updated --
+   --------------------
+
+   function On_ALI_Updated (Self : in out Object) return Boolean is
+      Binds  : Action_Id_Sets.Set;
+      Copies : Action_Id_Sets.Set;
+   begin
+
+      --  Now that we know the ALI file is correct, let the bind action know
+      --  the actual list of imported units from this dependency file.
+
+      if not Self.ALI_Object.Parse then
+         Self.Tree.Reporter.Report
+           (GPR2.Message.Create
+              (GPR2.Message.Critical_Error,
+               "failed to analyze the ALI file",
+               GPR2.Source_Reference.Object
+                 (GPR2.Source_Reference.Create
+                    (Self.ALI_Object.Path_Name.Value, 0, 0))));
+         return False;
+      end if;
+
+      --  Retrieve a list of Bind actions that are using this ali file.
+
+      for Action of Self.Tree.Successors (Self.Dep_File) loop
+            --  Note: do not call On_Ali_Parsed from this loop since we're
+            --  iterating over Self.Tree.Successors so any modification to
+            --  the tree within this loop may raise a Program_Error "attempt
+            --  to tamper with cursors".
+
+         if Action in Ada_Bind.Object'Class then
+            Binds.Include (Action.UID);
+         end if;
+
+         if Action in Thread.Lib_Copy.Object'Class then
+            Copies.Include (Action.UID);
+         end if;
+      end loop;
+
+      for UID of Binds loop
+         declare
+            Bind : constant access Ada_Bind.Object'Class :=
+                     Ada_Bind.Object'Class
+                       (Self.Tree.Action_Id_To_Reference
+                          (UID).Element.all)'Access;
+         begin
+            if not Bind.On_Ali_Parsed (Self) then
+               return False;
+            end if;
+         end;
+      end loop;
+
+      for UID of Copies loop
+         declare
+            Copy : constant access Thread.Lib_Copy.Object'Class :=
+              Thread.Lib_Copy.Object'Class
+                (Self.Tree.Action_Id_To_Reference (UID).Element.all)'Access;
+         begin
+            if not Copy.On_Ali_Parsed (Self) then
+               return False;
+            end if;
+         end;
+      end loop;
+
+      return True;
+   end On_ALI_Updated;
+
    --------------------------
    -- On_Static_Completion --
    --------------------------
@@ -829,7 +915,7 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
       --  ALI file is missing.
 
       if Self.ALI_Object.Path_Name.Exists then
-         return Self.Update_Binds_From_ALI;
+         return Self.On_ALI_Updated;
       else
          return False;
       end if;
@@ -921,6 +1007,7 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
    is
       use GPR2.Path_Name;
       CU     : Compilation_Unit.Object;
+      Imports : Containers.Name_Set;
       Result : Boolean := True;
 
    begin
@@ -981,6 +1068,8 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
 
       if not Self.ALI_Object.Path_Name.Exists then
 
+         Imports := Self.CU.Known_Dependencies;
+
       --  A custom driver may not produce an ALI file, so we need to warn
       --  that this leads to invalid dependency analysis without
       --  preventing the driver from executing.
@@ -1001,7 +1090,7 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          if not Self.ALI_Object.Parse then
             Self.Tree.Reporter.Report
               (GPR2.Message.Create
-                 (GPR2.Message.Error,
+                 (GPR2.Message.Critical_Error,
                   "failed to analyze the ALI file",
                   GPR2.Source_Reference.Object
                     (GPR2.Source_Reference.Create
@@ -1009,16 +1098,18 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
             return False;
          end if;
 
-         if not Self.Update_Binds_From_ALI then
+         if not Self.On_ALI_Updated then
             return False;
          end if;
+
+         Imports := Self.Withed_Units (Explicit_Only => True);
       end if;
 
       --  Check if the dependencies of the just compiled unit are allowed
       --  (direct import if --no-indirect-import is specified, or part of
       --  the interface if the owning view is a standalone library.
 
-      for Unit of Self.CU.Known_Dependencies loop
+      for Unit of Imports loop
          CU := Self.Ctxt.Namespace_Roots.First_Element.Unit (Unit);
 
          if CU.Is_Defined then
@@ -1068,7 +1159,7 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          then
             Self.Tree.Reporter.Report
               (GPR2.Message.Create
-                 (GPR2.Message.Error,
+                 (GPR2.Message.Critical_Error,
                   "cannot remove the preprocessed file " &
                     String (Prep.Path.Simple_Name),
                   GPR2.Source_Reference.Create
@@ -1181,66 +1272,14 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
       return Self.ALI_Object.Spec_Needs_Body;
    end Spec_Needs_Body;
 
-   ---------------------------
-   -- Update_Binds_From_ALI --
-   ---------------------------
-
-   function Update_Binds_From_ALI (Self : in out Object)
-     return Boolean
-   is
-      Binds : Action_Id_Sets.Set;
-   begin
-
-      --  Now that we know the ALI file is correct, let the bind action know
-      --  the actual list of imported units from this dependency file.
-
-      if not Self.ALI_Object.Parse then
-         Self.Tree.Reporter.Report
-           (GPR2.Message.Create
-              (GPR2.Message.Error,
-               "failed to analyze the ALI file",
-               GPR2.Source_Reference.Object
-                 (GPR2.Source_Reference.Create
-                    (Self.ALI_Object.Path_Name.Value, 0, 0))));
-         return False;
-      end if;
-
-      --  Retrieve a list of Bind actions that are using this ali file.
-
-      for Action of Self.Tree.Successors (Self.Dep_File) loop
-         if Action in Ada_Bind.Object'Class then
-            --  Note: do not call On_Ali_Parsed from this loop since we're
-            --  iterating over Self.Tree.Successors so any modification to
-            --  the tree within this loop may raise a Program_Error "attempt
-            --  to tamper with cursors".
-
-            Binds.Include (Action.UID);
-         end if;
-      end loop;
-
-      for UID of Binds loop
-         declare
-            Bind : constant access Ada_Bind.Object'Class :=
-                     Ada_Bind.Object'Class
-                       (Self.Tree.Action_Id_To_Reference
-                          (UID).Element.all)'Access;
-         begin
-            if not Bind.On_Ali_Parsed (Self) then
-               return False;
-            end if;
-         end;
-      end loop;
-
-      return True;
-   end Update_Binds_From_ALI;
-
    ------------------
    -- Withed_Units --
    ------------------
 
    function Withed_Units
-     (Self                : in out Object;
-      All_Units : Boolean := True) return Containers.Name_Set is
+     (Self          : in out Object;
+      All_Units     : Boolean := True;
+      Explicit_Only : Boolean := False) return Containers.Name_Set is
    begin
       if not Self.ALI_Object.Parse then
          Traces.Trace
@@ -1251,13 +1290,14 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
       end if;
 
       if All_Units then
-         return Self.ALI_Object.Withed_From_Spec.Union
-           (Self.ALI_Object.Withed_From_Body);
+         return Self.ALI_Object.Withed_From_Spec (Explicit_Only).Union
+           (Self.ALI_Object.Withed_From_Body (Explicit_Only)).Difference
+             (Self.ALI_Object.Unresolved_Withs);
       else
          if Self.CU.Main_Part = S_Spec then
-            return Self.Withed_Units_From_Spec;
+            return Self.Withed_Units_From_Spec (Explicit_Only);
          else
-            return Self.Withed_Units_From_Body;
+            return Self.Withed_Units_From_Body (Explicit_Only);
          end if;
       end if;
    end Withed_Units;
@@ -1267,7 +1307,8 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
    ----------------------------
 
    function Withed_Units_From_Body
-     (Self : in out Object) return Containers.Name_Set is
+     (Self          : in out Object;
+      Explicit_Only : Boolean := False) return Containers.Name_Set is
    begin
       if not Self.ALI_Object.Parse then
          Traces.Trace
@@ -1277,7 +1318,8 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          return Containers.Empty_Name_Set;
       end if;
 
-      return Self.ALI_Object.Withed_From_Body;
+      return Self.ALI_Object.Withed_From_Body (Explicit_Only).Difference
+        (Self.ALI_Object.Unresolved_Withs);
    end Withed_Units_From_Body;
 
    ----------------------------
@@ -1285,7 +1327,8 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
    ----------------------------
 
    function Withed_Units_From_Spec
-     (Self : in out Object) return Containers.Name_Set is
+     (Self          : in out Object;
+      Explicit_Only : Boolean := False) return Containers.Name_Set is
    begin
       if not Self.ALI_Object.Parse then
          Traces.Trace
@@ -1295,7 +1338,8 @@ package body GPR2.Build.Actions.Process.Compile.Ada is
          return Containers.Empty_Name_Set;
       end if;
 
-      return Self.ALI_Object.Withed_From_Spec;
+      return Self.ALI_Object.Withed_From_Spec (Explicit_Only).Difference
+        (Self.ALI_Object.Unresolved_Withs);
    end Withed_Units_From_Spec;
 
 end GPR2.Build.Actions.Process.Compile.Ada;

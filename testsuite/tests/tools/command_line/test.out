@@ -30,6 +30,10 @@ Build control switches:
            of CPUs on the host.
  -k        Keep going after compilation errors
  -l        Link only
+ -nostdlib
+           Add -nostdlib to the binder and linker command lines to prevent
+           linking against libgnat and standard system startup files or
+           libraries
  -o name   Choose an alternate executable name
  -p, --create-missing-dirs
            Create missing obj/lib/exec directories
@@ -116,7 +120,6 @@ For compatibility with gnatmake, these switches are passed to the Ada compiler:
  -fstack-check
  -g[<debug_opt>]
  -nostdinc
- -nostdlib
  -O[<level>]
 
 -------------------------
@@ -391,6 +394,10 @@ Build control switches:
            of CPUs on the host.
  -k        Keep going after compilation errors
  -l        Link only
+ -nostdlib
+           Add -nostdlib to the binder and linker command lines to prevent
+           linking against libgnat and standard system startup files or
+           libraries
  -o name   Choose an alternate executable name
  -p, --create-missing-dirs
            Create missing obj/lib/exec directories
@@ -477,7 +484,6 @@ For compatibility with gnatmake, these switches are passed to the Ada compiler:
  -fstack-check
  -g[<debug_opt>]
  -nostdinc
- -nostdlib
  -O[<level>]
 
 -------------------------

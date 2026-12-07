@@ -8,6 +8,7 @@ with Gpr_Parser.Analysis;
 
 with GPR2.Build.Unit_Info;
 with GPR2.Containers;
+with GPR2.Path_Name;
 
 package body GPR2.Build.Source_Base.Ada_Parser is
 
@@ -42,6 +43,9 @@ package body GPR2.Build.Source_Base.Ada_Parser is
       --  to True and New_Data will replace Data parameter.
 
       procedure No_Body_CB;
+
+      procedure Preprocessing_CB (Is_Subunit : Boolean);
+      --  Preserve naming information when preprocessing obscures the source.
 
       procedure Register
         (Name         : String;
@@ -79,6 +83,29 @@ package body GPR2.Build.Source_Base.Ada_Parser is
          Data.Kind := S_No_Body;
          Parsed    := True;
       end No_Body_CB;
+
+      ----------------------
+      -- Preprocessing_CB --
+      ----------------------
+
+      procedure Preprocessing_CB (Is_Subunit : Boolean) is
+      begin
+         if Data.Has_Unit_At (No_Index) then
+            declare
+               Name   : constant String := String (Data.Unit.Full_Name);
+               Parent : constant String := GPR2.Path_Name.Base_Name (Name);
+            begin
+               if Is_Subunit then
+                  if Parent /= Name then
+                     Unit_Name_CB
+                       (Name (Parent'Length + 2 .. Name'Last), Parent, False);
+                  end if;
+               else
+                  Unit_Name_CB (Name, "", False);
+               end if;
+            end;
+         end if;
+      end Preprocessing_CB;
 
       --------------
       -- Register --
@@ -198,15 +225,16 @@ package body GPR2.Build.Source_Base.Ada_Parser is
 
    begin
       Gpr_Parser.Basic_Ada_Parser.Parse_Context_Clauses
-        (Filename       => Data.Path_Name.String_Value,
-         Context        => Ctx,
-         States         => Gpr_Parser.Basic_Ada_Parser.Iconv_States (State),
-         Log_Error      => null, --  Ignore parsing errors for now
-         With_Clause_CB => (if Get_Withed_Units
-                            then With_Clause_CB'Access
-                            else null),
-         Unit_Name_CB   => Unit_Name_CB'Access,
-         No_Body_CB     => No_Body_CB'Access);
+        (Filename         => Data.Path_Name.String_Value,
+         Context          => Ctx,
+         States           => Gpr_Parser.Basic_Ada_Parser.Iconv_States (State),
+         Log_Error        => null, --  Ignore parsing errors for now
+         With_Clause_CB   => (if Get_Withed_Units
+                              then With_Clause_CB'Access
+                              else null),
+         Unit_Name_CB     => Unit_Name_CB'Access,
+         No_Body_CB       => No_Body_CB'Access,
+         Preprocessing_CB => Preprocessing_CB'Access);
 
       if not Parsed
         and then Data.Has_Unit_At (No_Index)

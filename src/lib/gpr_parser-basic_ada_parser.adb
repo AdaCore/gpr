@@ -154,21 +154,35 @@ package body Gpr_Parser.Basic_Ada_Parser is
    ---------------------------
 
    procedure Parse_Context_Clauses
-     (Filename       : String;
-      Context        : Gpr_Parser.Analysis.Analysis_Context'Class;
-      States         : Iconv_States;
-      Log_Error      : access procedure (Message : String);
-      With_Clause_CB : access procedure (Unit_Name  : String;
+     (Filename         : String;
+      Context          : Gpr_Parser.Analysis.Analysis_Context'Class;
+      States           : Iconv_States;
+      Log_Error        : access procedure (Message : String);
+      With_Clause_CB   : access procedure (Unit_Name  : String;
                                          Is_Limited : Boolean) := null;
-      Unit_Name_CB   : access procedure (Unit_Name     : String;
-                                         Separate_From : String;
-                                         Generic_Unit  : Boolean) := null;
-      No_Body_CB               : access procedure := null)
+      Unit_Name_CB     : access procedure (Unit_Name     : String;
+                                           Separate_From : String;
+                                           Generic_Unit  : Boolean) := null;
+      No_Body_CB       : access procedure := null;
+      Preprocessing_CB : access procedure (Is_Subunit : Boolean) := null)
    is
       Contents     : Decoded_File_Contents;
       State        : Lexer_State;
       Internal_Ctx : Internal_Context := Unwrap_Context (Context);
       Has_Error    : Boolean := False;
+
+      Preprocessing_Required : exception;
+      Unit_Keyword_Found : Boolean := False;
+      Is_Subunit        : Boolean := False;
+
+      function Preprocessing_End (T : Lexed_Token) return Natural;
+      --  Last position of a preprocessing construct, or zero otherwise.
+
+      procedure Skip_Preprocessing (Last : Natural);
+      --  Consume the rest of a directive or symbol using the existing lexer.
+
+      procedure Next_Token (T : out Lexed_Token);
+      --  Stop ordinary Ada parsing as soon as preprocessing is encountered.
 
       subtype Specific_Identifier is Text_Type;
 
@@ -247,6 +261,92 @@ package body Gpr_Parser.Basic_Ada_Parser is
          end if;
       end Log_Error_Internal;
 
+      ----------------
+      -- Next_Token --
+      ----------------
+
+      procedure Next_Token (T : out Lexed_Token) is
+         Last : Natural;
+      begin
+         Gpr_Parser.Lexer_State_Machine.Next_Token (State, T);
+         Last := Preprocessing_End (T);
+         if Last /= 0 then
+            Skip_Preprocessing (Last);
+            raise Preprocessing_Required;
+         end if;
+      end Next_Token;
+
+      -----------------------
+      -- Preprocessing_End --
+      -----------------------
+
+      function Preprocessing_End (T : Lexed_Token) return Natural is
+         HT : constant Wide_Wide_Character := Wide_Wide_Character'Val (9);
+         LF : constant Wide_Wide_Character := Wide_Wide_Character'Val (10);
+         CR : constant Wide_Wide_Character := Wide_Wide_Character'Val (13);
+         First : constant Positive := T.Text_First;
+         Last  : Natural := First;
+         Start : Natural := First;
+      begin
+         --  Strings and comments are already complete lexer tokens. A '$'
+         --  character literal may instead contain a lexing-failure token.
+
+         if T.Kind /= Gpr_Lexing_Failure then
+            return 0;
+         elsif Contents.Buffer (First) = '$' then
+            if First > Contents.First and then First < Contents.Last
+              and then Contents.Buffer (First - 1) = '''
+              and then Contents.Buffer (First + 1) = '''
+            then
+               return 0;
+            end if;
+
+            while Last < Contents.Last
+              and then Contents.Buffer (Last + 1) in
+                'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_'
+                | Wide_Wide_Character'Val (128) .. Wide_Wide_Character'Last
+            loop
+               Last := Last + 1;
+            end loop;
+            return Last;
+         elsif Contents.Buffer (First) = '#' then
+            while Start > Contents.First
+              and then Contents.Buffer (Start - 1) in ' ' | HT
+            loop
+               Start := Start - 1;
+            end loop;
+
+            --  A '#' inside a based literal is not a directive.
+
+            if Start = Contents.First
+              or else Contents.Buffer (Start - 1) in LF | CR
+            then
+               while Last < Contents.Last
+                 and then Contents.Buffer (Last + 1)
+                   not in LF | CR
+               loop
+                  Last := Last + 1;
+               end loop;
+               return Last;
+            end if;
+         end if;
+         return 0;
+      end Preprocessing_End;
+
+      ------------------------
+      -- Skip_Preprocessing --
+      ------------------------
+
+      procedure Skip_Preprocessing (Last : Natural) is
+         T : Lexed_Token;
+      begin
+         while Has_Next (State)
+           and then Last_Token (State).Text_Last < Last
+         loop
+            Gpr_Parser.Lexer_State_Machine.Next_Token (State, T);
+         end loop;
+      end Skip_Preprocessing;
+
       ------------------------------------
       -- Parse_Library_Item_And_Subunit --
       ------------------------------------
@@ -290,6 +390,8 @@ package body Gpr_Parser.Basic_Ada_Parser is
 
          procedure Parse_Separate is
          begin
+            Is_Subunit := True;
+
             if not Skip_Until ((1 => Gpr_Par_Open), T) then
                Log_Error_Internal
                  ("no opening parenthesis after the 'separate' keyword");
@@ -463,6 +565,8 @@ package body Gpr_Parser.Basic_Ada_Parser is
       begin
          --  Optional generic part
 
+         Unit_Keyword_Found := True;
+
          if T.Kind = Gpr_Identifier
            and then To_Lower (Contents.Buffer (T.Text_First .. T.Text_Last)) =
              Generic_Token
@@ -533,7 +637,7 @@ package body Gpr_Parser.Basic_Ada_Parser is
          Whitespaces.Clear;
 
          while Has_Next (State) loop
-            Next_Token (State, T);
+            Next_Token (T);
 
             if T.Kind = Gpr_Whitespace then
                Whitespaces.Append (T);
@@ -634,7 +738,7 @@ package body Gpr_Parser.Basic_Ada_Parser is
         return Boolean is
       begin
          while Has_Next (State) loop
-            Next_Token (State, T);
+            Next_Token (T);
 
             for I in Kinds'Range loop
                if Kinds (I) = T.Kind then
@@ -815,6 +919,41 @@ package body Gpr_Parser.Basic_Ada_Parser is
       end loop;
 
       Gpr_Parser_Support.Text.Free (Contents.Buffer);
+   exception
+      when Preprocessing_Required =>
+         --  As in gprbuild1, classify a subunit from its first unit keyword,
+         --  without evaluating conditions or expanding preprocessing symbols.
+
+         while not Unit_Keyword_Found and then Has_Next (State) loop
+            declare
+               T    : Lexed_Token;
+               Last : Natural;
+            begin
+               Gpr_Parser.Lexer_State_Machine.Next_Token (State, T);
+               Last := Preprocessing_End (T);
+               if Last /= 0 then
+                  Skip_Preprocessing (Last);
+               elsif T.Kind = Gpr_Package then
+                  Unit_Keyword_Found := True;
+               elsif T.Kind = Gpr_Identifier then
+                  declare
+                     Text : constant Text_Type := To_Lower
+                       (Contents.Buffer (T.Text_First .. T.Text_Last));
+                  begin
+                     Unit_Keyword_Found := Text = Procedure_Token
+                       or else Text = Function_Token
+                       or else Text = Generic_Token
+                       or else Text = Separate_Token;
+                     Is_Subunit := Text = Separate_Token;
+                  end;
+               end if;
+            end;
+         end loop;
+
+         if Unit_Keyword_Found and then Preprocessing_CB /= null then
+            Preprocessing_CB (Is_Subunit);
+         end if;
+         Gpr_Parser_Support.Text.Free (Contents.Buffer);
    end Parse_Context_Clauses;
 
 end Gpr_Parser.Basic_Ada_Parser;

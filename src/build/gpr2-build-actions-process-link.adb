@@ -1,5 +1,5 @@
 --
---  Copyright (C) 2024-2025, AdaCore
+--  Copyright (C) 2024-2026, AdaCore
 --
 --  SPDX-License-Identifier: Apache-2.0 WITH LLVM-Exception
 --
@@ -17,10 +17,10 @@ with GNATCOLL.Traces;
 with GNATCOLL.Utils;
 
 with GPR2.Build.Actions.Process.Post_Bind;
+with GPR2.Build.Actions.Thread.Lib_Copy;
 with GPR2.Build.Actions.Process.Compile.Ada;
 with GPR2.Build.Actions.Process.Cargo_Support;
 with GPR2.Build.Actions.Process.Link.Partial;
-with GPR2.Build.ALI_Parser;
 with GPR2.Build.External_Options;
 with GPR2.Build.Source;
 with GPR2.Build.View_Db;
@@ -36,7 +36,7 @@ package body GPR2.Build.Actions.Process.Link is
 
    Traces : constant GNATCOLL.Traces.Trace_Handle :=
               GNATCOLL.Traces.Create
-                ("GPR.BUILD.ACTIONS.LINK", GNATCOLL.Traces.Off);
+                ("GPR.BUILD.ACTIONS.PROCESS.LINK", GNATCOLL.Traces.Off);
 
    function Generate_Export_File
      (Self : in out Object;
@@ -55,6 +55,17 @@ package body GPR2.Build.Actions.Process.Link is
 
    function Depends_On_Partial_Link (Self : Object) return Boolean;
    --  Returns true if a partial linking output is used by this link action
+
+   -------------------------------
+   -- Add_Cyclic_Shared_Library --
+   -------------------------------
+
+   procedure Add_Cyclic_Shared_Library
+     (Self    : in out Object;
+      Library : Artifacts.Library.Object) is
+   begin
+      Self.Cyclic_Shared_Libraries.Append (Library);
+   end Add_Cyclic_Shared_Library;
 
    ----------------------------------
    -- Add_Mapping_File_To_Cmd_Line --
@@ -122,6 +133,10 @@ package body GPR2.Build.Actions.Process.Link is
       Rpath        : Unbounded_String;
       Rpath_Origin : constant GPR2.Project.Attribute.Object :=
                        Self.Ctxt.Attribute (PRA.Run_Path_Origin);
+      Runtime_Dir  : constant Path_Name.Object :=
+        (if Self.Ctxt.Tree.Has_Runtime_Project
+         then Self.Ctxt.Tree.Runtime_Project.Object_Directory
+         else Path_Name.Undefined);
 
       --------------
       -- Add_Attr --
@@ -260,6 +275,7 @@ package body GPR2.Build.Actions.Process.Link is
       ------------------
 
       procedure Append_Rpath (Path : Path_Name.Object) is
+         use type Path_Name.Object;
       begin
          if Length (Rpath) /= 0 then
             --  ??? hard coded value: ok for now since this is not
@@ -269,6 +285,15 @@ package body GPR2.Build.Actions.Process.Link is
          end if;
 
          if Rpath_Origin.Is_Defined then
+            if Path = Runtime_Dir then
+               --  Keep an absolute runtime path first so installed libraries
+               --  can find it after relocation. Also emit the relative path:
+               --  cross linkers search absolute RPATHs inside the sysroot.
+
+               Append (Rpath, String (Path.Dir_Name));
+               Append (Rpath, ':');
+            end if;
+
             --  ??? This processing is unix-oriented with unix
             --  path and directory delimiters. This is somewhat
             --  expected since this mechanism is not available on
@@ -342,8 +367,9 @@ package body GPR2.Build.Actions.Process.Link is
                            Compile.Ada.Object'Class
                              (Self.Tree.Predecessor (Obj));
                begin
-                  if Comp.ALI.Is_Parsed
-                    and then Comp.ALI.Dependencies.Contains ("s-osinte.ads")
+                  if Comp.ALI_Is_Parsed
+                    and then
+                      Comp.ALI_Dependencies.Contains ("s-osinte.ads")
                   then
                      Libgnarl := True;
 
@@ -369,8 +395,9 @@ package body GPR2.Build.Actions.Process.Link is
       Dash_l_Opts  : GPR2.Containers.Value_List;
       --  -l needs to be last in the command line, so we add them here and
       --  then append to the command line in the end
-      Links_Rust   : Boolean := False;
-      --  Whether the closure holds a Rust view
+      Links_Rust   : Boolean :=
+                       Self.View.Language_Ids.Contains (Rust_Language);
+      --  Whether the view or its closure holds a Rust view
 
    begin
       Objects := Self.Embedded_Objects;
@@ -565,14 +592,13 @@ package body GPR2.Build.Actions.Process.Link is
             end;
          end loop;
 
-         for C of Self.View.Closure (True) loop
+         for C of Self.View.Closure loop
             declare
                Opt     : constant Project.Attribute.Object :=
                            C.Attribute (PRA.Linker.Linker_Options);
                Lib_Opt : constant Value_Type :=
                            Self.Tree.Linker_Lib_Dir_Option;
                use GNATCOLL.Utils;
-               use type GPR2.Project.View.Object;
             begin
                if Opt.Is_Defined then
                   for Val of Opt.Values loop
@@ -601,15 +627,10 @@ package body GPR2.Build.Actions.Process.Link is
                            --  ??? How about case where linker switches don't
                            --  start with a dash?
 
-                           if C /= Self.View then
-                              --  For self.View, use non-switch parts of
-                              --  the linker option only.
-
-                              if Starts_With (Arg, "-l") then
-                                 Dash_l_Opts.Append (Arg);
-                              else
-                                 Cmd_Line.Add_Argument (Val.Text);
-                              end if;
+                           if Starts_With (Arg, "-l") then
+                              Dash_l_Opts.Append (Arg);
+                           else
+                              Cmd_Line.Add_Argument (Val.Text);
                            end if;
 
                         else
@@ -697,22 +718,36 @@ package body GPR2.Build.Actions.Process.Link is
         and then Self.View.Is_Shared_Library
       then
          declare
-            Gnat_Version   : constant String :=
-                               Self.View.Tree.Ada_Compiler_Version;
-            Needs_Libgnat  : Boolean;
-            Needs_Libgnarl : Boolean;
+            Gnat_Version          : constant String :=
+                                      Self.View.Tree.Ada_Compiler_Version;
+            Needs_Libgnat         : Boolean;
+            Needs_Libgnarl        : Boolean;
+            Must_Not_Link_Runtime : constant Boolean :=
+              (for some Opt of Self.Tree.External_Options.Fetch
+                 (Build.External_Options.Binder, GPR2.No_Language)
+               => Opt = "-nostdlib");
+            --  -nostdlib passed to the linker prevents standard libraries like
+            --  libgcc or libc to be linked, but it does not impact libgnat.
+            --  The linking against libgnat is all controlled by the binder,
+            --  so even if shared libraries don't have one executed, rely on
+            --  its value.
+
          begin
             if Gnat_Version /= "" then
-               Check_Ada_Runtime_Needed (Needs_Libgnat, Needs_Libgnarl);
+               if not Must_Not_Link_Runtime then
+                  Check_Ada_Runtime_Needed (Needs_Libgnat, Needs_Libgnarl);
 
-               if Needs_Libgnat then
-                  if Needs_Libgnarl then
-                     Cmd_Line.Add_Argument ("-lgnarl-" & Gnat_Version);
+                  if Needs_Libgnat then
+                     if Needs_Libgnarl then
+                        Cmd_Line.Add_Argument ("-lgnarl-" & Gnat_Version);
+                     end if;
+
+                     Cmd_Line.Add_Argument ("-lgnat-" & Gnat_Version);
                   end if;
-
-                  Cmd_Line.Add_Argument ("-lgnat-" & Gnat_Version);
                end if;
 
+               --  Stay coherent with gcc that also adds the path to its
+               --  runtime directory even with -nostdlib
                Cmd_Line.Add_Argument
                  (Self.Tree.Linker_Lib_Dir_Option &
                  Self.View.Tree.Runtime_Project.Object_Directory.String_Value);
@@ -758,7 +793,7 @@ package body GPR2.Build.Actions.Process.Link is
                then
                   for Opt of
                     Compile.Ada.Object (Self.Tree.Predecessor (Obj))
-                      .ALI.Linker_Options
+                      .ALI_Linker_Options
                   loop
                      declare
                         First : Natural := Opt'First;
@@ -817,29 +852,8 @@ package body GPR2.Build.Actions.Process.Link is
       --  ??? If we want to have a generic answer to this kind of situation,
       --  how to express that in KB terms?
 
-      declare
-         Seen          : Boolean := False;
-         Static_Arg    : Boolean := False;
-         Shared_Arg    : Boolean := False;
-      begin
-         for J in reverse
-           Cmd_Line.Argument_List.First_Index ..
-             Cmd_Line.Argument_List.Last_Index
-         loop
-            Static_Arg :=
-              Cmd_Line.Argument_List.Element (J) = "-static-libgcc";
-            Shared_Arg :=
-              Cmd_Line.Argument_List.Element (J) = "-shared-libgcc";
-
-            if Static_Arg or else Shared_Arg then
-               if not Seen then
-                  Seen := True;
-               else
-                  Cmd_Line.Remove (J);
-               end if;
-            end if;
-         end loop;
-      end;
+      Cmd_Line.Filter_Conflicting_Switches
+        ("-static-libgcc", "-shared-libgcc");
 
       if not Self.Is_Static_Library then
          if Link_Exec then
@@ -1246,7 +1260,7 @@ package body GPR2.Build.Actions.Process.Link is
          if not GNATCOLL.OS.Stat.Is_File (Attrs) then
             Self.Tree.Reporter.Report
               (GPR2.Message.Create
-                 (GPR2.Message.Error,
+                 (GPR2.Message.Critical_Error,
                   '"' & From.String_Value & """ is not a file",
                   GPR2.Source_Reference.Create
                     (Self.Ctxt.Path_Name.Value, 0, 0)));
@@ -1255,7 +1269,7 @@ package body GPR2.Build.Actions.Process.Link is
          elsif not GNATCOLL.OS.Stat.Is_Readable (Attrs) then
             Self.Tree.Reporter.Report
               (GPR2.Message.Create
-                 (GPR2.Message.Error,
+                 (GPR2.Message.Critical_Error,
                   '"' & From.String_Value & """ is not a readable",
                   GPR2.Source_Reference.Create
                     (Self.Ctxt.Path_Name.Value, 0, 0)));
@@ -1266,7 +1280,7 @@ package body GPR2.Build.Actions.Process.Link is
          then
             Self.Tree.Reporter.Report
               (GPR2.Message.Create
-                 (GPR2.Message.Error,
+                 (GPR2.Message.Critical_Error,
                   '"' & From.String_Value & """ is too big",
                   GPR2.Source_Reference.Create
                     (Self.Ctxt.Path_Name.Value, 0, 0)));
@@ -1668,6 +1682,7 @@ package body GPR2.Build.Actions.Process.Link is
                Result.Append (Artifacts.Library.Object (Input));
             end if;
          end loop;
+         Result.Append (Self.Cyclic_Shared_Libraries);
       end return;
    end Library_Dependencies;
 
@@ -1740,6 +1755,67 @@ package body GPR2.Build.Actions.Process.Link is
       return True;
    end On_Tree_Insertion;
 
+   -------------------------
+   -- On_Tree_Propagation --
+   -------------------------
+
+   overriding function On_Tree_Propagation
+     (Self : in out Object) return Boolean
+   is
+      package LC renames Actions.Thread.Lib_Copy;
+   begin
+      --  The interface of a standalone library is fed by the bind action,
+      --  which is what creates the compile actions of its units
+
+      if not Self.Ctxt.Is_Library
+        or else Self.Ctxt.Is_Library_Standalone
+      then
+         return True;
+      end if;
+
+      declare
+         Copy_Id : constant LC.Lib_Copy_Id := LC.Create (Self.Ctxt);
+      begin
+         if not Self.Tree.Has_Action (Copy_Id) then
+            return True;
+         end if;
+
+         for U of Self.Interface_Units loop
+            declare
+               C_Id : constant Compile.Ada.Ada_Compile_Id :=
+                        Compile.Ada.Create (U);
+               Dep  : Path_Name.Object;
+
+            begin
+               if Self.Tree.Has_Action (C_Id) then
+                  --  Fetch the values in their own scope, so that no
+                  --  reference to the compile action is held while the copy
+                  --  action is updated.
+
+                  declare
+                     C_Ref : constant Tree_Db.Action_Reference_Type :=
+                               Self.Tree.Action_Id_To_Reference (C_Id);
+                     Comp  : Compile.Ada.Object'Class renames
+                               Compile.Ada.Object'Class (C_Ref.Element.all);
+                  begin
+                     Dep := Comp.Dependency_File.Path;
+                  end;
+
+                  if not LC.Object'Class
+                           (Self.Tree.Action_Id_To_Reference
+                              (Copy_Id).Element.all)
+                           .Add_Interface_Unit (U, Dep)
+                  then
+                     return False;
+                  end if;
+               end if;
+            end;
+         end loop;
+      end;
+
+      return True;
+   end On_Tree_Propagation;
+
    --------------------
    -- Post_Execution --
    --------------------
@@ -1778,7 +1854,7 @@ package body GPR2.Build.Actions.Process.Link is
                   pragma Annotate (Xcov, Exempt_On, "defensive code");
                   Self.Tree.Reporter.Report
                     (GPR2.Message.Create
-                       (GPR2.Message.Error,
+                       (GPR2.Message.Critical_Error,
                         "cannot replace symbolic link " & String (Variant),
                         GPR2.Source_Reference.Create
                           (Self.Ctxt.Path_Name.Value, 0, 0)));
@@ -1797,7 +1873,7 @@ package body GPR2.Build.Actions.Process.Link is
                      pragma Annotate (Xcov, Exempt_On, "defensive code");
                      Self.Tree.Reporter.Report
                        (GPR2.Message.Create
-                          (GPR2.Message.Error,
+                          (GPR2.Message.Critical_Error,
                            "cannot copy library variant " & String (Variant),
                            GPR2.Source_Reference.Create
                              (Self.Ctxt.Path_Name.Value, 0, 0)));
@@ -1821,7 +1897,7 @@ package body GPR2.Build.Actions.Process.Link is
                      pragma Annotate (Xcov, Exempt_On, "defensive code");
                      Self.Tree.Reporter.Report
                        (GPR2.Message.Create
-                          (GPR2.Message.Error,
+                          (GPR2.Message.Critical_Error,
                            "cannot create symbolic link " & String (Variant),
                            GPR2.Source_Reference.Create
                              (Self.Ctxt.Path_Name.Value, 0, 0)));
@@ -1859,7 +1935,7 @@ package body GPR2.Build.Actions.Process.Link is
          then
             Self.Tree.Reporter.Report
               (GPR2.Message.Create
-                 (GPR2.Message.Error,
+                 (GPR2.Message.Critical_Error,
                   "cannot remove the old archive " &
                     String (Self.Output.Path.Simple_Name),
                   GPR2.Source_Reference.Create
@@ -1925,7 +2001,7 @@ package body GPR2.Build.Actions.Process.Link is
                      elsif not Signature_Only then
                         Self.Tree.Reporter.Report
                           (GPR2.Message.Create
-                             (GPR2.Message.Error,
+                             (GPR2.Message.Critical_Error,
                               "unknown object file """ & Val.Text & '"',
                               Val));
                         raise Action_Error;

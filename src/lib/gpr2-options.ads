@@ -140,6 +140,9 @@ package GPR2.Options is
       Flags       : GPR2.KB.Parsing_Flags := GPR2.KB.Default_Flags)
       return GPR2.KB.Object;
    --  Loads the KB according to --db and --db- switches and returns it.
+   --  If Flags = GPR2.KB.Targetset_Only_Flags, the XML version of the default
+   --  KB is not parsed. Instead, a prebuilt version of the targetsets is used.
+   --  Additional KBs specified with --db are still parsed according to Flags.
 
    function Resolve_Links (Self : Object) return Boolean;
    --  Whether the symlinks resolution is activated (option -eL)

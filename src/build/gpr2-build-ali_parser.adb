@@ -310,8 +310,8 @@ package body GPR2.Build.ALI_Parser is
       procedure Parse_Dep (Reader : in out GB.Reader);
       --  Parse a D line to extract the source
 
-      procedure Parse_With (Reader : in out GB.Reader);
-      --  Parse the source file name of the current dependency line
+      procedure Parse_With (Reader : in out GB.Reader; Implicit : Boolean);
+      --  Parse a W/Y/Z line, keeping explicit and implicit imports separate
 
       EOL    : Boolean := False;
       Cur_SB : Spec_Body := U_Spec;
@@ -342,7 +342,7 @@ package body GPR2.Build.ALI_Parser is
       -- Parse_With --
       ----------------
 
-      procedure Parse_With (Reader : in out GB.Reader) is
+      procedure Parse_With (Reader : in out GB.Reader; Implicit : Boolean) is
       begin
          if not GB.Check (Reader, " ") then
             raise Scan_ALI_Error
@@ -354,6 +354,9 @@ package body GPR2.Build.ALI_Parser is
 
          declare
             Unit_Name : constant String := IO.Get_Token (Reader, EOL);
+            --  EOL is True here exactly when Unit_Name was the last token
+            --  on this line. The compiler recorded a bare "W/Y/Z unit_name%s")
+            Has_File  : constant Boolean := not EOL;
          begin
             if Unit_Name = "" then
                raise Scan_ALI_Error with "missed withed unit name";
@@ -363,15 +366,30 @@ package body GPR2.Build.ALI_Parser is
               and then Unit_Name (Unit_Name'Last) in 's' | 'b'
               and then Unit_Name (Unit_Name'Last - 1) = '%'
             then
-               if Cur_SB = U_Spec then
-                  Self.Spec_Imports.Include
-                    (Name_Type
-                       (Unit_Name (Unit_Name'First .. Unit_Name'Last - 2)));
-               else
-                  Self.Body_Imports.Include
-                    (Name_Type
-                       (Unit_Name (Unit_Name'First .. Unit_Name'Last - 2)));
-               end if;
+               declare
+                  Name : constant Name_Type :=
+                           Name_Type
+                             (Unit_Name
+                                (Unit_Name'First .. Unit_Name'Last - 2));
+               begin
+                  if Cur_SB = U_Spec then
+                     if Implicit then
+                        Self.Spec_Implicit_Imports.Include (Name);
+                     else
+                        Self.Spec_Explicit_Imports.Include (Name);
+                     end if;
+                  else
+                     if Implicit then
+                        Self.Body_Implicit_Imports.Include (Name);
+                     else
+                        Self.Body_Explicit_Imports.Include (Name);
+                     end if;
+                  end if;
+
+                  if not Has_File then
+                     Self.Unresolved_Withs.Include (Name);
+                  end if;
+               end;
             else
                raise Scan_ALI_Error
                  with "withed unit name does not end with '%s'";
@@ -446,7 +464,13 @@ package body GPR2.Build.ALI_Parser is
                   end;
 
                when 'W' | 'Y' =>
-                  Parse_With (Reader);
+                  --  'W' = with
+                  --  'Y' = limited_with
+                  Parse_With (Reader, Implicit => False);
+
+               when 'Z' =>
+                  --  'Z' = implicitly withed
+                  Parse_With (Reader, Implicit => True);
 
                when 'X' =>
                   --  nothing to do after the first X line: internal cross

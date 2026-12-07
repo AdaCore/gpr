@@ -1,0 +1,3 @@
+clean: 42
+incremental: 42
+client dependency: some_package_suffix.adb some_package_suffix.ali

@@ -503,7 +503,7 @@ package body GPR2.Project.Tree is
                      Self.Tree.Log_Messages.Append
                        (Message.Create
                           ((if Absent_Dir_Error = Error
-                           then Message.Error
+                           then Message.Critical_Error
                            else Message.Warning),
                            Human_Name & " directory """ & Path.String_Value &
                              """ could not be created",
@@ -518,7 +518,7 @@ package body GPR2.Project.Tree is
                   Self.Tree.Log_Messages.Append
                     (Message.Create
                        ((if Absent_Dir_Error = Error
-                        then Message.Error
+                        then Message.Critical_Error
                         else Message.Warning),
                         Human_Name & " directory """ & Path_Img &
                           """ not found",
@@ -860,12 +860,10 @@ package body GPR2.Project.Tree is
             File_Reader      => File_Reader,
             Environment      => Environment);
 
-          --  If the knowledge base is not defined, create one while taking
-          --  into account the options. Parse the targets as they are required
-          --  for other public subprograms of the libgpr2 API, such as
-          --  obtaining the normalized targets.
 
          if not Self.Tree.Get_KB.Is_Defined then
+            --  Target normalization needs targetsets information obtained
+            --  from the KB.
             Self.Get.Set_KB
               (Options.Base (Environment, GPR2.KB.Targetset_Only_Flags));
          end if;
@@ -892,7 +890,7 @@ package body GPR2.Project.Tree is
                if Conf_Norm /= Self_Norm then
                   Self.Tree.Log_Messages.Append
                     (GPR2.Message.Create
-                       (Level   =>  GPR2.Message.Error,
+                       (Level   =>  GPR2.Message.Critical_Error,
                         Message =>  "--target: '" &
                           String (Options.Target) &
                           "' is different from the target value in the" &
@@ -1021,6 +1019,13 @@ package body GPR2.Project.Tree is
             File_Reader      => File_Reader,
             Environment      => Environment);
 
+         if not Self.Tree.Get_KB.Is_Defined then
+            --  Target normalization needs targetsets information obtained
+            --  from the KB.
+            Self.Tree.Set_KB
+              (Options.Base (Environment, GPR2.KB.Targetset_Only_Flags));
+         end if;
+
          if Options.Target /= "all" then
             --  if target is defined on the command line, and a config
             --  file is specified, issue an error if the target of the config
@@ -1033,12 +1038,7 @@ package body GPR2.Project.Tree is
                                Self.Tree.Configuration.Corresponding_View.
                                  Attribute (PRA.Target);
                Conf_Target : constant Value_Type := Target_Attr.Value.Text;
-               Base        : constant GPR2.KB.Object :=
-                               (if Self.Tree.Get_KB.Is_Defined
-                                then Self.Tree.Get_KB
-                                else GPR2.KB.Create_Default
-                                  (GPR2.KB.Targetset_Only_Flags,
-                                   Environment));
+               Base        : constant GPR2.KB.Object := Self.Tree.Get_KB;
                Conf_Norm   : constant Name_Type :=
                                Base.Normalized_Target
                                  (Name_Type (Conf_Target));
@@ -1048,7 +1048,7 @@ package body GPR2.Project.Tree is
                if Conf_Norm /= Self_Norm then
                   Self.Tree.Log_Messages.Append
                     (GPR2.Message.Create
-                       (Level   =>  GPR2.Message.Error,
+                       (Level   =>  GPR2.Message.Critical_Error,
                         Message =>  "--target: '" &
                           String (Options.Target) &
                           "' is different from the target value in the" &
@@ -1284,7 +1284,7 @@ package body GPR2.Project.Tree is
 
       if No_Error then
          for Msg of Log loop
-            if Msg.Level = Message.Error then
+            if Msg.Level in Message.Any_Error then
                Msg.Change_Level (Message.Warning);
             end if;
          end loop;

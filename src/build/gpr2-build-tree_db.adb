@@ -23,6 +23,10 @@ with GPR2.Project.View.Vector;
 with GPR2.Source_Reference;
 with GPR2.Tree_Internal;
 
+------------------------
+-- GPR2.Build.Tree_Db --
+------------------------
+
 package body GPR2.Build.Tree_Db is
 
    package GOF renames GNATCOLL.OS.FS;
@@ -204,17 +208,21 @@ package body GPR2.Build.Tree_Db is
       Action   : Actions.Action_Id'Class;
       Artifact : Artifacts.Object'Class)
    is
-      Pred       : Artifact_Action_Maps.Cursor;
-      Input_List : constant Action_Artifacts_Maps.Reference_Type :=
-                     Self.Inputs.Reference (Action);
+      Pred : Artifact_Action_Maps.Cursor;
    begin
       Self.Add_Artifact (Artifact);
 
-      if not Input_List.Contains (Artifact) then
-         Input_List.Append (Artifact);
-      end if;
+      declare
+         Succs : constant Artifact_Actions_Maps.Reference_Type :=
+                   Self.Successors.Reference (Artifact);
+      begin
+         --  Equivalent to checking Inputs, but Successors is a set
 
-      Self.Successors.Reference (Artifact).Include (Action);
+         if not Succs.Contains (Action) then
+            Succs.Insert (Action);
+            Self.Inputs.Reference (Action).Append (Artifact);
+         end if;
+      end;
 
       if Self.Executing then
          --  need to amend the execution context dependencies
@@ -255,7 +263,7 @@ package body GPR2.Build.Tree_Db is
             if Artifact in GPR2.Build.Artifacts.Files.Object'Class then
                Self.Tree.Reporter.Report
                  (GPR2.Message.Create
-                    (GPR2.Message.Error,
+                    (GPR2.Message.Critical_Error,
                      '"'
                      & Action.Image
                      & """ and """
@@ -276,7 +284,7 @@ package body GPR2.Build.Tree_Db is
             else
                Self.Tree.Reporter.Report
                  (GPR2.Message.Create
-                    (GPR2.Message.Error,
+                    (GPR2.Message.Critical_Error,
                      '"'
                      & Action.Image
                      & """ and """
@@ -289,10 +297,9 @@ package body GPR2.Build.Tree_Db is
             return False;
          end if;
       else
-         Self.Predecessor.Insert (Artifact, Action);
-      end if;
+         --  Not produced by anything yet, so not an output of Action either
 
-      if not Self.Outputs.Reference (Action).Contains (Artifact) then
+         Self.Predecessor.Insert (Artifact, Action);
          Self.Outputs.Reference (Action).Append (Artifact);
       end if;
 
@@ -682,6 +689,15 @@ package body GPR2.Build.Tree_Db is
       end if;
    end Get_Or_Create_Temp_File;
 
+   ------------------------------
+   -- Invalidate_Source_Caches --
+   ------------------------------
+
+   procedure Invalidate_Source_Caches (Self : in out Object) is
+   begin
+      Self.Src_Generation := Self.Src_Generation + 1;
+   end Invalidate_Source_Caches;
+
    ---------------------------
    -- Linker_Lib_Dir_Option --
    ---------------------------
@@ -837,6 +853,59 @@ package body GPR2.Build.Tree_Db is
       return True;
    end Propagate_Actions;
 
+   ------------------------
+   -- Redirect_Consumers --
+   ------------------------
+
+   procedure Redirect_Consumers
+     (Self     : in out Object;
+      Old      : Artifacts.Object'Class;
+      Value    : Artifacts.Object'Class;
+      Redirect : access function
+                   (Action : in out Actions.Object'Class) return Boolean)
+   is
+      C_Succ    : constant Artifact_Actions_Maps.Cursor :=
+                    Self.Successors.Find (Old);
+      Consumers : Action_Sets.Set;
+      Switched  : Boolean;
+
+   begin
+      if not Artifact_Actions_Maps.Has_Element (C_Succ) then
+         return;
+      end if;
+
+      --  Snapshot the consumers: the loop below updates Self.Successors
+
+      Consumers := Self.Successors (C_Succ);
+
+      for Id of Consumers loop
+         --  Hold no reference to the action while the tree is updated
+
+         declare
+            Ref : constant Action_Reference_Type :=
+                    Self.Action_Id_To_Reference (Id);
+         begin
+            Switched := Redirect (Ref.Element.all);
+         end;
+
+         if Switched then
+            declare
+               Input_List : constant Action_Artifacts_Maps.Reference_Type :=
+                              Self.Inputs.Reference (Id);
+               C          : Artifact_Vectors.Cursor :=
+                              Input_List.Find (Old);
+            begin
+               if Artifact_Vectors.Has_Element (C) then
+                  Input_List.Delete (C);
+               end if;
+            end;
+
+            Self.Successors.Reference (Old).Exclude (Id);
+            Self.Add_Input (Id, Value);
+         end if;
+      end loop;
+   end Redirect_Consumers;
+
    -------------
    -- Refresh --
    -------------
@@ -980,7 +1049,7 @@ package body GPR2.Build.Tree_Db is
                         if not Found then
                            Messages.Append
                              (Message.Create
-                                (Message.Error,
+                                (Message.Critical_Error,
                                  "source for interface unit '" &
                                  String (Unit_Name_To_Sloc.Key (C)) &
                                  "' not found",
@@ -1005,7 +1074,7 @@ package body GPR2.Build.Tree_Db is
                      if not Found then
                         Messages.Append
                           (Message.Create
-                             (Message.Error,
+                             (Message.Critical_Error,
                               "source for interface '" &
                                 String (Source_Path_To_Sloc.Key (C)) &
                                 "' not found",
@@ -1016,6 +1085,7 @@ package body GPR2.Build.Tree_Db is
             end if;
          end loop;
       end if;
+      Self.Update_Runtime_Overrides;
    end Refresh;
 
    ----------------------
@@ -1134,6 +1204,13 @@ package body GPR2.Build.Tree_Db is
       Self.Static_Completion := Active;
    end Set_Static_Completion;
 
+   -----------------------
+   -- Source_Generation --
+   -----------------------
+
+   function Source_Generation (Self : Object) return Natural is
+     (Self.Src_Generation);
+
    ------------
    -- Unload --
    ------------
@@ -1152,6 +1229,17 @@ package body GPR2.Build.Tree_Db is
          Self.Create_View_Dbs;
       end if;
    end Unload;
+
+   ------------------------------
+   -- Update_Runtime_Overrides --
+   ------------------------------
+
+   procedure Update_Runtime_Overrides (Self : Object) is
+   begin
+      for Db of Self.Build_Dbs loop
+         View_Tables.Update_Runtime_Overrides (View_Tables.Get_Ref (Db));
+      end loop;
+   end Update_Runtime_Overrides;
 
 begin
 

@@ -1,0 +1,4 @@
+project Extended_Twice extends "extended.gpr" is
+   for Object_Dir use "obj/" & external ("LIBRARY_KIND") & "/extended_twice";
+   for Exec_Dir use Project'Object_Dir;
+end Extended_Twice;

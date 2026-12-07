@@ -101,6 +101,11 @@ package body GPR2.Build.View_Tables is
                    and then File.Has_Single_Unit
                    and then File.Unit.Kind = S_Separate;
 
+   function Is_Source_Visible
+     (Data          : View_Data_Ref;
+      Proxy         : Source_Proxy;
+      Is_Compilable : Boolean) return Boolean;
+
    function Source
      (Data : View_Data_Ref;
       Pos  : Basename_Source_Maps.Cursor) return Build.Source.Object
@@ -285,11 +290,23 @@ package body GPR2.Build.View_Tables is
                   CU_Instance.Add
                     (Kind, View_Db.View, Path, Index, Sep_Name, Success, True);
 
+                  NS_Db.Runtime_Override_Files.Include
+                    (Filename_Type (Other.Source.Simple_Name));
+                  if CU_Instance.Has_Part (S_Spec) then
+                     NS_Db.Runtime_Override_Files.Include
+                       (Filename_Type (CU_Instance.Spec.Source.Simple_Name));
+                  end if;
+                  if CU_Instance.Has_Part (S_Body) then
+                     NS_Db.Runtime_Override_Files.Include
+                       (Filename_Type
+                          (CU_Instance.Main_Body.Source.Simple_Name));
+                  end if;
+
                elsif Other.Source.Value = Path.Value then
                   --  Same source found by multiple projects
                   Messages.Append
                     (Message.Create
-                       (Level   => Message.Error,
+                       (Level   => Message.Critical_Error,
                         Message => "source file """ &
                           String (Path.Simple_Name) &
                           """ already part of project " &
@@ -707,7 +724,7 @@ package body GPR2.Build.View_Tables is
       if Attr.Is_Defined then
          Read_Source_List
            (Data.View, Attr, Exc_List, Messages);
-         if not Messages.Has_Error then
+         if not Messages.Has_Critical_Error then
             for Src of Exc_List loop
                Data.Excluded_Sources.Include
                  (Src, Source_Reference.Object (Attr.Value));
@@ -795,7 +812,7 @@ package body GPR2.Build.View_Tables is
       if Has_Directory_Separator (Value) then
          Messages.Append
            (Message.Create
-              (Message.Error,
+              (Message.Critical_Error,
                "file name cannot include directory information (""" & Value
                & """)",
                Sloc));
@@ -803,13 +820,36 @@ package body GPR2.Build.View_Tables is
       elsif Value'Length = 0 then
          Messages.Append
            (Message.Create
-              (Message.Error,
+              (Message.Critical_Error,
                "file name cannot be empty",
                Sloc));
       else
          Set.Insert (Filename_Type (Value), Position, Inserted);
       end if;
    end Include_Simple_Filename;
+
+   -----------------------
+   -- Is_Source_Visible --
+   -----------------------
+
+   function Is_Source_Visible
+     (Data          : View_Data_Ref;
+      Proxy         : Source_Proxy;
+      Is_Compilable : Boolean) return Boolean
+   is
+   begin
+      if not Is_Compilable then
+         return True;
+      end if;
+
+      declare
+         C : constant Basename_Source_Maps.Cursor :=
+               Data.Basenames.Find (Path_Name.Simple_Name (Proxy.Path_Name));
+      begin
+         return Basename_Source_Maps.Has_Element (C)
+           and then Basename_Source_Maps.Element (C) = Proxy;
+      end;
+   end Is_Source_Visible;
 
    ----------------------
    -- Read_Source_List --
@@ -843,7 +883,7 @@ package body GPR2.Build.View_Tables is
       if not Filename.Exists or else Filename.Is_Directory then
          Messages.Append
            (Message.Create
-              (Message.Error,
+              (Message.Critical_Error,
                (if Attr.Name.Id = PRA.Excluded_Source_List_File
                 then "excluded "
                 else "") & "source list file " &
@@ -884,6 +924,10 @@ package body GPR2.Build.View_Tables is
    is
       Sources : Filename_Source_Maps.Map;
    begin
+      --  The sources are about to change
+
+      Data.Tree_Db.Invalidate_Source_Caches;
+
       Update_Sources_List.Process (Data, False, Messages, Matching_Units);
 
       --  Disambiguate unit kind for Ada bodies
@@ -1426,7 +1470,7 @@ package body GPR2.Build.View_Tables is
 
                   Messages.Append
                     (Message.Create
-                       (Message.Error,
+                       (Message.Critical_Error,
                         '"' & String (Basename) & '"' &
                           " is found in several extended projects",
                         Source_Reference.Create
@@ -1460,13 +1504,13 @@ package body GPR2.Build.View_Tables is
 
                      Messages.Append
                        (Message.Create
-                          (Message.Error,
+                          (Message.Critical_Error,
                            String (P1),
                            Source_Reference.Create (V1.Value, 0, 0),
                            Indent => 1));
                      Messages.Append
                        (Message.Create
-                          (Message.Error,
+                          (Message.Critical_Error,
                            String (P2),
                            Source_Reference.Create (V2.Value, 0, 0),
                            Indent => 1));
@@ -1486,7 +1530,7 @@ package body GPR2.Build.View_Tables is
             for SR of Clashes loop
                Messages.Append
                  (Message.Create
-                    (Message.Error,
+                    (Message.Critical_Error,
                      "The source with basename "
                      & '"'
                      & String (Basename)
@@ -1561,28 +1605,21 @@ package body GPR2.Build.View_Tables is
      (Data : View_Data_Ref;
       Pos  : Basename_Source_Maps.Cursor) return Build.Source.Object
    is
-      Proxy : constant Source_Proxy := Basename_Source_Maps.Element (Pos);
-
       use type GPR2.Project.View.Object;
+
+      Proxy    : constant Source_Proxy := Basename_Source_Maps.Element (Pos);
+      Base_Src : constant Src_Info_Maps.Constant_Reference_Type :=
+                   (if Proxy.View = Data.View
+                    then Data.Src_Infos.Constant_Reference (Proxy.Path_Name)
+                    else Get_Data (Data.Tree_Db, Proxy.View).Src_Infos.
+                      Constant_Reference (Proxy.Path_Name));
    begin
-      if Proxy.View = Data.View then
-         return Build.Source.Create
-           (Base_Source    => Data.Src_Infos.Element (Proxy.Path_Name),
-            Defining_View  => Proxy.View,
-            Owning_View    => Data.View,
-            Inherited_From => Proxy.Inh_From,
-            Is_Visible     => True);
-      else
-         return Build.Source.Create
-           (Base_Source    => Get_Data
-              (Data.Tree_Db,
-               Proxy.View).Src_Infos.Element
-              (Proxy.Path_Name),
-            Defining_View  => Proxy.View,
-            Owning_View    => Data.View,
-            Inherited_From => Proxy.Inh_From,
-            Is_Visible     => True);
-      end if;
+      return Build.Source.Create
+        (Base_Source    => Base_Src.Element.all,
+         Defining_View  => Proxy.View,
+         Owning_View    => Data.View,
+         Inherited_From => Proxy.Inh_From,
+         Is_Visible     => True);
    end Source;
 
    ------------
@@ -1595,26 +1632,20 @@ package body GPR2.Build.View_Tables is
    is
       use type GPR2.Project.View.Object;
 
-      BN            : constant Simple_Name :=
-                        Path_Name.Simple_Name (Proxy.Path_Name);
-      C             : constant Basename_Source_Maps.Cursor :=
-                        Data.Basenames.Find (BN);
-      Base_Src      : constant GPR2.Build.Source_Base.Object :=
+      Base_Src      : constant Src_Info_Maps.Constant_Reference_Type :=
                         (if Proxy.View = Data.View
-                         then Data.Src_Infos.Element (Proxy.Path_Name)
-                         else Get_Data
-                           (Data.Tree_Db, Proxy.View).Src_Infos.Element
-                             (Proxy.Path_Name));
+                         then Data.Src_Infos.Constant_Reference
+                           (Proxy.Path_Name)
+                         else Get_Data (Data.Tree_Db, Proxy.View).Src_Infos.
+                           Constant_Reference (Proxy.Path_Name));
       Is_Compilable : constant Boolean :=
                         Data.View.Is_Compilable (Base_Src.Language);
       Is_Visible    : constant Boolean :=
-                        not Is_Compilable or else
-                            (Basename_Source_Maps.Has_Element (C) and then
-                             Basename_Source_Maps.Element (C) = Proxy);
+                        Is_Source_Visible (Data, Proxy, Is_Compilable);
 
    begin
       return Build.Source.Create
-        (Base_Source    => Base_Src,
+        (Base_Source    => Base_Src.Element.all,
          Defining_View  => Proxy.View,
          Owning_View    => Data.View,
          Inherited_From => Proxy.Inh_From,
@@ -1640,6 +1671,130 @@ package body GPR2.Build.View_Tables is
       end if;
    end Source;
 
+   -------------------
+   -- Source_Status --
+   -------------------
+
+   procedure Source_Status
+     (Data          : View_Data_Ref;
+      Proxy         : Source_Proxy;
+      Is_Visible    : out Boolean;
+      Is_Compilable : out Boolean)
+   is
+      use type GPR2.Project.View.Object;
+
+      function Language (Owner : View_Data_Ref) return Language_Id;
+
+      function Language (Owner : View_Data_Ref) return Language_Id is
+         Ref : constant Src_Info_Maps.Constant_Reference_Type :=
+                 Owner.Src_Infos.Constant_Reference (Proxy.Path_Name);
+      begin
+         return Ref.Language;
+      end Language;
+   begin
+      Is_Compilable := Data.View.Is_Compilable
+        ((if Proxy.View = Data.View then Language (Data)
+          else Language (Get_Data (Data.Tree_Db, Proxy.View))));
+      Is_Visible := Is_Source_Visible (Data, Proxy, Is_Compilable);
+   end Source_Status;
+
+   -----------------------
+   -- Unit_Dependencies --
+   -----------------------
+
+   function Unit_Dependencies
+     (Data     : View_Data_Ref;
+      Basename : Simple_Name;
+      Index    : Unit_Index) return GPR2.Containers.Name_Set
+   is
+      C : constant Basename_Source_Maps.Cursor :=
+            Data.Basenames.Find (Basename);
+
+      use type GPR2.Project.View.Object;
+
+   begin
+      if not Basename_Source_Maps.Has_Element (C) then
+         return GPR2.Containers.Empty_Name_Set;
+      end if;
+
+      declare
+         Proxy : constant Source_Proxy := Basename_Source_Maps.Element (C);
+
+         function Deps (Owner : View_Data_Ref) return GPR2.Containers.Name_Set;
+
+         ----------
+         -- Deps --
+         ----------
+
+         function Deps (Owner : View_Data_Ref) return GPR2.Containers.Name_Set
+         is
+            Src : Src_Info_Maps.Constant_Reference_Type renames
+                    Owner.Src_Infos.Constant_Reference (Proxy.Path_Name);
+         begin
+            if not Src.Has_Units or else not Src.Has_Unit_At (Index) then
+               return GPR2.Containers.Empty_Name_Set;
+            end if;
+
+            return Src.Unit_Dependencies (Index);
+         end Deps;
+
+      begin
+         if Proxy.View = Data.View then
+            return Deps (Data);
+         else
+            return Deps (Get_Data (Data.Tree_Db, Proxy.View));
+         end if;
+      end;
+   end Unit_Dependencies;
+
+   ------------------------------
+   -- Update_Runtime_Overrides --
+   ------------------------------
+
+   procedure Update_Runtime_Overrides (Data : View_Data_Ref) is
+   begin
+      Data.Runtime_Override_Units.Clear;
+
+      if Data.Tree_Db.Source_Option < Sources_Units
+        or else Data.View.Namespace_Roots.Is_Empty
+      then
+         return;
+      end if;
+
+      declare
+         Root : constant View_Data_Ref :=
+                  Get_Data
+                    (Data.Tree_Db, Data.View.Namespace_Roots.First_Element);
+         Ambiguous : Boolean;
+      begin
+         for File of Root.Runtime_Override_Files loop
+            declare
+               Src : constant Build.Source.Object :=
+                       Visible_Source (Data, Simple_Name (File), Ambiguous);
+               Units : Containers.Name_Set;
+            begin
+               if Src.Is_Defined and then Src.Has_Units then
+                  for U of Src.Units loop
+                     if U.Kind in S_Spec | S_Body
+                       and then U.Name'Length > 0
+                       and then Root.CUs.Contains (Name_Type (U.Name))
+                       and then Root.CUs.Constant_Reference
+                         (Name_Type (U.Name)).Overridden_From_Runtime
+                     then
+                        Units.Include (Name_Type (U.Name));
+                     end if;
+                  end loop;
+               end if;
+
+               if not Units.Is_Empty then
+                  Data.Runtime_Override_Units.Insert
+                    (Simple_Name (File), Units);
+               end if;
+            end;
+         end loop;
+      end;
+   end Update_Runtime_Overrides;
+
    package body Update_Sources_List is separate;
 
    --------------------
@@ -1651,14 +1806,37 @@ package body GPR2.Build.View_Tables is
       Basename  : Simple_Name;
       Ambiguous : out Boolean) return Build.Source.Object
    is
-      C          : Basename_Source_Maps.Cursor :=
-                     Data.Basenames.Find (Basename);
+      Generation : constant Natural := Data.Tree_Db.Source_Generation;
+      C          : Basename_Source_Maps.Cursor;
+      Cached     : Visible_Source_Maps.Cursor;
       Candidate  : Build.Source.Object;
 
    begin
       --  First set the out value
 
       Ambiguous := False;
+
+      --  Resolving a name walks the whole closure, and the same names are
+      --  looked up repeatedly, so memoise until the sources change.
+
+      if Data.Visible_Src_Cache_Gen /= Generation then
+         Data.Visible_Src_Cache.Clear;
+         Data.Visible_Src_Cache_Gen := Generation;
+      else
+         Cached := Data.Visible_Src_Cache.Find (Basename);
+
+         if Visible_Source_Maps.Has_Element (Cached) then
+            declare
+               Ref : constant Visible_Source_Maps.Constant_Reference_Type :=
+                       Data.Visible_Src_Cache.Constant_Reference (Cached);
+            begin
+               Ambiguous := Ref.Ambiguous;
+               return Ref.Src;
+            end;
+         end if;
+      end if;
+
+      C := Data.Basenames.Find (Basename);
 
       --  The view may own a source with this basename itself. Don't return
       --  it right away though: it still needs to be checked against the
@@ -1689,6 +1867,8 @@ package body GPR2.Build.View_Tables is
                         null;
                      else
                         Ambiguous := True;
+                        Data.Visible_Src_Cache.Include
+                          (Basename, (Src => Candidate, Ambiguous => True));
 
                         return Candidate;
                      end if;
@@ -1700,6 +1880,9 @@ package body GPR2.Build.View_Tables is
             end;
          end if;
       end loop;
+
+      Data.Visible_Src_Cache.Include
+        (Basename, (Src => Candidate, Ambiguous => False));
 
       return Candidate;
    end Visible_Source;

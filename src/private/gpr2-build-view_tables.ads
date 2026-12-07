@@ -121,6 +121,19 @@ private package GPR2.Build.View_Tables is
      (Simple_Name, Source_Proxy, Hash, "=");
    --  Basename to pathname maps
 
+   type Visible_Source_Result is record
+      Src       : Build.Source.Object;
+      Ambiguous : Boolean := False;
+   end record;
+
+   package Visible_Source_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Simple_Name, Visible_Source_Result, Hash, "=");
+   --  See View_Data.Visible_Src_Cache
+
+   package Runtime_Override_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Simple_Name, Containers.Name_Set, Hash, "=",
+      Containers.Name_Type_Set."=");
+
    package Basename_Source_List_Maps is new
      Ada.Containers.Indefinite_Hashed_Maps
        (Simple_Name, Source_Proxy_Sets.Set, Hash, "=", Source_Proxy_Sets."=");
@@ -184,10 +197,21 @@ private package GPR2.Build.View_Tables is
       Temp_Files      : GPR2.Containers.Filename_Map;
       --  Holds the path of temp files created during build
 
+      Visible_Src_Cache     : Visible_Source_Maps.Map;
+      Visible_Src_Cache_Gen : Natural := 0;
+      --  Cache for Visible_Source, dropped when the tree's source
+      --  generation changes.
+
+      Runtime_Override_Units : Runtime_Override_Maps.Map;
+      --  Visible runtime overrides by basename, shared by the view's binders.
+      --  Rebuilt after source refreshes; read-only during action execution.
+
       Visible_Source_Closure : GPR2.Project.View.Vector.Object;
       --  The list of views to consider during source lookup: the current view
       --  and its dependencies recursively, together with the extended
       --  view's dependencies if any.
+      --  Set at creation only: updating it in place would need
+      --  Visible_Src_Cache to be cleared.
 
       Interface_Closure          : GPR2.Build.Compilation_Unit.Maps.Map;
       Interface_Closure_Computed : Boolean := False;
@@ -204,6 +228,10 @@ private package GPR2.Build.View_Tables is
             --  Note: Compilation units are stored in root projects: for
             --  aggregate projects, each root project has its own list
             --  to prevent clashes between independant subtrees.
+
+            Runtime_Override_Files : Containers.Filename_Set;
+            --  Original and replacement basenames of runtime overrides.
+            --  Retained across refreshes; cache lookup checks visibility.
 
             Separates : Name_Maps.Map;
             --  Map of separates to their declaring unit. Note that the
@@ -249,6 +277,9 @@ private package GPR2.Build.View_Tables is
       Messages       : in out GPR2.Log.Object;
       Matching_Units : Boolean := True);
 
+   procedure Update_Runtime_Overrides (Data : View_Data_Ref);
+   --  Rebuild runtime dependency lookup after all affected views are refreshed
+
    View_Base_For : access function
                      (Data : View_Data) return View_Db.Object;
    Get_Ref       : access function
@@ -262,6 +293,20 @@ private package GPR2.Build.View_Tables is
      (Data  : View_Data_Ref;
       Proxy : Source_Proxy) return Build.Source.Object
      with Inline;
+
+   procedure Source_Status
+     (Data          : View_Data_Ref;
+      Proxy         : Source_Proxy;
+      Is_Visible    : out Boolean;
+      Is_Compilable : out Boolean);
+   --  Check source status without copying its units and dependencies
+
+   function Unit_Dependencies
+     (Data     : View_Data_Ref;
+      Basename : Simple_Name;
+      Index    : Unit_Index) return GPR2.Containers.Name_Set;
+   --  The dependencies of that unit. Unlike Source above, does not build a
+   --  Source object, which would copy the source and all its units.
 
    function Visible_Source
      (Data      : View_Data_Ref;

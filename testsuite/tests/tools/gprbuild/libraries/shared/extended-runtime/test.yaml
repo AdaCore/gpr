@@ -1,0 +1,3 @@
+description: Select the shared Ada runtime for library imports inherited through
+  extended projects, while keeping the static runtime for static dependencies.
+driver: python_script

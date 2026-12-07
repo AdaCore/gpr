@@ -1,0 +1,10 @@
+description: |
+    Observe gprbuild filling all 32 GNU make jobserver slots while compilers
+    are held active, both with tokens ready at startup and with tokens returned
+    after failed availability checks. Check the slot budget, object files and
+    return of every borrowed token. A generous batch deadline distinguishes
+    token wakeups from the old one-slot-per-second polling behavior.
+driver: python_script
+timeout: 300
+control:
+    - [SKIP, "env.host.os.name != 'linux'", "Requires POSIX pipe jobserver descriptors"]

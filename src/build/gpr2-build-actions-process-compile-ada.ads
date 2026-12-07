@@ -54,8 +54,9 @@ package GPR2.Build.Actions.Process.Compile.Ada is
    procedure Change_Intf_Ali_File
      (Self : in out Object;
       Path : Path_Name.Object);
-   --  Ensures that after copying the ALI file to the library directory all
-   --  references are updated.
+   --  Point Intf_Ali_File at Path, the copy in the library directory. Called
+   --  by the action that performs the copy, which owns that artifact: the
+   --  tree is left untouched here.
 
    function Local_Ali_File (Self : Object) return Artifacts.Files.Object;
    --  Return the path of the generated ALI file. The one located in the
@@ -85,10 +86,44 @@ package GPR2.Build.Actions.Process.Compile.Ada is
       Stdout : Unbounded_String := Null_Unbounded_String;
       Stderr : Unbounded_String := Null_Unbounded_String) return Boolean;
 
-   function ALI (Self : Object) return GPR2.Build.ALI_Parser.Object
+   --  Accessors to the parsed ALI. ALI_Parser.Object holds several
+   --  containers, so each returns only what the caller needs rather than
+   --  the object as a whole.
+
+   function ALI_Is_Parsed (Self : Object) return Boolean
    with Inline;
-   --  ALI_Parser object containing the necessary parsed information about
-   --  the ali produced by this action.
+
+   function ALI_Path_Name (Self : Object) return GPR2.Path_Name.Object
+   with Inline;
+
+   function ALI_Has_Imports (Self : in out Object) return Boolean;
+   --  Whether the ALI declares any imported unit. Parses the ALI if needed
+   --  and returns False if it cannot be parsed.
+
+   function ALI_Withed_From_Spec
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
+   with Inline, Pre => Self.ALI_Is_Parsed;
+   --  Imports recorded for the spec, including unresolved imports. If
+   --  Explicit_Only is True, excludes implicit imports from Z lines.
+
+   function ALI_Withed_From_Body
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
+   with Inline, Pre => Self.ALI_Is_Parsed;
+   --  Imports recorded for the body, including unresolved imports. If
+   --  Explicit_Only is True, excludes implicit imports from Z lines.
+
+   function ALI_Dependencies
+     (Self : Object) return GPR2.Containers.Filename_Set
+   with Inline, Pre => Self.ALI_Is_Parsed;
+
+   function ALI_Linker_Options
+     (Self : Object) return GPR2.Containers.Value_List
+   with Inline, Pre => Self.ALI_Is_Parsed;
+
+   function ALI_Spec_Needs_Body (Self : Object) return Boolean
+   with Inline, Pre => Self.ALI_Is_Parsed;
 
    function Parse_Ali (Self : in out Object) return Boolean;
    --  Parse the ALI file and store the result in the ALI_Parser object.
@@ -101,23 +136,37 @@ package GPR2.Build.Actions.Process.Compile.Ada is
    overriding function Extended (Self : Object) return Object;
 
    function Withed_Units
-     (Self      : in out Object;
-      All_Units : Boolean := True) return Containers.Name_Set;
-   --  Provides the units that are referenced on the 'W' line of the ALI files
-   --  if All_Units is positionned then it is simply the union of the withed
-   --  unit from both the spec and body part of the compilation unit.
-   --  Otherwise only the units withed by the main part of the compilation unit
-   --  are provided.
+     (Self          : in out Object;
+      All_Units     : Boolean := True;
+      Explicit_Only : Boolean := False) return Containers.Name_Set;
+   --  Provides resolved units referenced on W/Y/Z lines of the ALI file.
+   --  If All_Units is True, returns the union of imports from the spec and
+   --  body; otherwise returns only imports from the main part of the unit.
+   --  If Explicit_Only is True, includes only explicit withs (W lines) and
+   --  limited withs (Y lines), excluding implicit imports (Z lines).
+   --  Parses the ALI file if needed and returns an empty set on failure.
 
    function Withed_Units_From_Spec
-     (Self : in out Object) return Containers.Name_Set;
-   --  Provides the units that are referenced on the 'W' line of the ALI files
-   --  only for the spec part of the compilation unit.
+     (Self          : in out Object;
+      Explicit_Only : Boolean := False) return Containers.Name_Set;
+   --  Provides resolved units referenced on W/Y/Z lines of the ALI file only
+   --  for the spec part of the compilation unit.
+   --  If All_Units is True, returns the union of imports from the spec and
+   --  body; otherwise returns only imports from the main part of the unit.
+   --  If Explicit_Only is True, includes only explicit withs (W lines) and
+   --  limited withs (Y lines), excluding implicit imports (Z lines).
+   --  Parses the ALI file if needed and returns an empty set on failure.
 
    function Withed_Units_From_Body
-     (Self : in out Object) return Containers.Name_Set;
-   --  Provides the units that are referenced on the 'W' line of the ALI files
-   --  only for the body part of the compilation unit.
+     (Self          : in out Object;
+      Explicit_Only : Boolean := False) return Containers.Name_Set;
+   --  Provides resolved units referenced on W/Y/Z lines of the ALI file only
+   --  for the body part of the compilation unit.
+   --  If All_Units is True, returns the union of imports from the spec and
+   --  body; otherwise returns only imports from the main part of the unit.
+   --  If Explicit_Only is True, includes only explicit withs (W lines) and
+   --  limited withs (Y lines), excluding implicit imports (Z lines).
+   --  Parses the ALI file if needed and returns an empty set on failure.
 
    function Spec_Needs_Body (Self : in out Object) return Boolean;
    --  Returns whether or not the associated ALI files mentions importing the
@@ -198,8 +247,32 @@ private
    overriding function UID (Self : Object) return Actions.Action_Id'Class is
      (Create (Src => Self.CU, Loc => Self.UL));
 
-   function ALI (Self : Object) return GPR2.Build.ALI_Parser.Object
-   is (Self.ALI_Object);
+   function ALI_Is_Parsed (Self : Object) return Boolean
+   is (Self.ALI_Object.Is_Parsed);
+
+   function ALI_Path_Name (Self : Object) return GPR2.Path_Name.Object
+   is (Self.ALI_Object.Path_Name);
+
+   function ALI_Withed_From_Spec
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
+   is (Self.ALI_Object.Withed_From_Spec (Explicit_Only));
+
+   function ALI_Withed_From_Body
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
+   is (Self.ALI_Object.Withed_From_Body (Explicit_Only));
+
+   function ALI_Dependencies
+     (Self : Object) return GPR2.Containers.Filename_Set
+   is (Self.ALI_Object.Dependencies);
+
+   function ALI_Linker_Options
+     (Self : Object) return GPR2.Containers.Value_List
+   is (Self.ALI_Object.Linker_Options);
+
+   function ALI_Spec_Needs_Body (Self : Object) return Boolean
+   is (Self.ALI_Object.Spec_Needs_Body);
 
    function Parse_Ali (Self : in out Object) return Boolean is
      (Self.ALI_Object.Parse);

@@ -56,6 +56,12 @@ package GPR2.Project.View is
      with Pre => Self.Is_Defined;
    --  Returns a unique Id for Self
 
+   type Comparison_Result is (Less, Equal, Greater);
+
+   function Compare (Left, Right : Object) return Comparison_Result
+     with Pre => Left.Is_Defined and then Right.Is_Defined;
+   --  Compare view IDs without copying them
+
    function "<" (Left, Right : Object) return Boolean;
    --  Ordering a project object to be able to build an ordered map for example
 
@@ -94,11 +100,15 @@ package GPR2.Project.View is
      (Self               : Object;
       Include_Self       : Boolean := False;
       Include_Extended   : Boolean := False;
-      Include_Aggregated : Boolean := False)
+      Include_Aggregated : Boolean := False;
+      Use_Cache          : Boolean := True)
       return GPR2.Project.View.Vector.Object
      with Pre => Self.Is_Defined;
    --  Returns the list of views that are withed or limited withed by Self
    --  recursively.
+   --  Use_Cache must be unset while the tree is still being built: the
+   --  closure is not stable then, and keeping it would serve no purpose
+   --  since it is only queried repeatedly once the tree is loaded.
    --  If Include_Self is set, then Self will be part of the
    --  returned set.
    --  If Include_Aggregated is set, then the projects aggregated by any
@@ -524,6 +534,15 @@ package GPR2.Project.View is
    --  Return a map of interface sources defined by the view to their
    --  definition in the project file.
 
+   function Has_Interface_Sources (Self : Object) return Boolean
+     with Pre => Self.Is_Defined;
+   --  Whether Interface_Sources would return anything, without copying it
+
+   function Has_Interface_Closure (Self : Object) return Boolean
+     with Pre => Self.Is_Defined;
+   --  Whether Interface_Closure would return anything. Uses the cached
+   --  closure when there is one, rather than copying it.
+
    function Interface_Closure
      (Self : Object) return GPR2.Build.Compilation_Unit.Maps.Map
      with Pre => Self.Is_Defined;
@@ -598,6 +617,10 @@ package GPR2.Project.View is
      with Pre => Self.Is_Defined;
    --  Returns all the units owned by the view. Note that the list of units
    --  is populated only when Update_Sources is called.
+
+   function Has_Own_Units (Self : Object) return Boolean
+     with Pre => Self.Is_Defined;
+   --  Whether Own_Units would return anything, without building the map
    --  If Overridden_From_Runtime is True, then the result will only contain
    --  the units that are overriden from the runtime.
 
@@ -959,7 +982,7 @@ private
      (Self /= Undefined);
 
    function "<" (Left, Right : Object) return Boolean is
-     (Left.Id < Right.Id);
+     (Compare (Left, Right) = Less);
 
    function Is_Library (Self : Object) return Boolean is
      (Self.Kind in GPR2.Library_Kind

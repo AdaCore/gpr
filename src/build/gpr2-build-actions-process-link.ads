@@ -61,6 +61,12 @@ package GPR2.Build.Actions.Process.Link is
    --  Mark the action as having a library dependency circle requiring the use
    --  of --start-group --end-group as linker option
 
+   procedure Add_Cyclic_Shared_Library
+     (Self    : in out Object;
+      Library : Artifacts.Library.Object);
+   --  Keep a shared library on the link command line without making its
+   --  production a prerequisite. Used for mutually dependent shared libraries.
+
    function Is_Library (Self : Object'Class) return Boolean;
 
    function Is_Static_Library (Self : Object) return Boolean;
@@ -88,6 +94,10 @@ package GPR2.Build.Actions.Process.Link is
      (Self : Object'Class) return Artifacts.Library.Vectors.Vector
      with Pre => Self.Is_Defined;
    --  Set of library artifacts this action links against
+
+   overriding function On_Tree_Propagation
+     (Self : in out Object) return Boolean;
+   --  Feed the view's library copy action, if any, with the interface units
 
    overriding function On_Tree_Insertion
      (Self : Object;
@@ -159,6 +169,9 @@ private
 
       Library        : Artifacts.Library.Object;
       --  Library produced by the linker
+
+      Cyclic_Shared_Libraries : Artifacts.Library.Vectors.Vector;
+      --  Shared library options that do not impose an execution dependency
 
       Mapping_File : Ada.Strings.Unbounded.Unbounded_String :=
         Null_Unbounded_String;

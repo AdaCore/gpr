@@ -43,11 +43,32 @@ package GPR2.Build.ALI_Parser is
    --  Parse the dependency file names and store them in the provided
    --  'Dep_Names' vector. Returns True upon success.
 
-   function Withed_From_Spec (Self : Object) return GPR2.Containers.Name_Set
+   function Withed_From_Spec
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
    with Pre => Self.Is_Parsed;
+   --  Units imported by the spec, including unresolved imports. If
+   --  Explicit_Only is True, include only explicit withs (W lines) and limited
+   --  withs (Y lines); otherwise also include implicit imports (Z lines).
 
-   function Withed_From_Body (Self : Object) return GPR2.Containers.Name_Set
+   function Withed_From_Body
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
    with Pre => Self.Is_Parsed;
+   --  Units imported by the body, including unresolved imports. If
+   --  Explicit_Only is True, include only explicit withs (W lines) and limited
+   --  withs (Y lines); otherwise also include implicit imports (Z lines).
+
+
+   function Has_Imports (Self : Object) return Boolean
+   with Pre => Self.Is_Parsed;
+   --  Whether the spec or the body has any explicit or implicit imports
+
+   function Unresolved_Withs (Self : Object) return GPR2.Containers.Name_Set
+   with Pre => Self.Is_Parsed;
+   --  Units referenced on a W/Y/Z with-line for which the compiler recorded
+   --  no source/ALI file at all (a bare "W unit_name%s" with nothing
+   --  following).
 
    function Spec_Needs_Body (Self : Object) return Boolean
    with Pre => Self.Is_Parsed;
@@ -68,19 +89,26 @@ package GPR2.Build.ALI_Parser is
 private
 
    type Object is tagged record
-      Path           : GPR2.Path_Name.Object;
-      Is_Parsed      : Boolean := False;
-      Dependencies   : GPR2.Containers.Filename_Set;
+      Path                  : GPR2.Path_Name.Object;
+      Is_Parsed             : Boolean := False;
+      Dependencies          : GPR2.Containers.Filename_Set;
       --  The list of sources this unit depends on
-      Spec_Imports   : GPR2.Containers.Name_Set;
-      --  The list of units imported by the spec
-      Body_Imports   : GPR2.Containers.Name_Set;
-      --  The list of units imported by the body
-      Needs_Body     : Boolean := False;
+      Spec_Explicit_Imports : GPR2.Containers.Name_Set;
+      --  Units explicitly imported by the spec (W/Y lines)
+      Body_Explicit_Imports : GPR2.Containers.Name_Set;
+      --  Units explicitly imported by the body (W/Y lines)
+      Spec_Implicit_Imports : GPR2.Containers.Name_Set;
+      --  Units implicitly imported by the spec (Z lines)
+      Body_Implicit_Imports : GPR2.Containers.Name_Set;
+      --  Units implicitly imported by the body (Z lines)
+      Unresolved_Withs      : GPR2.Containers.Name_Set;
+      --  Explicit or implicit imports whose with-line had no source/ALI
+      --  file recorded by the compiler
+      Needs_Body            : Boolean := False;
       --  Whether importing the specs requires a visible body
-      Version        : Unbounded_String;
+      Version               : Unbounded_String;
       --  Version of the toolchain that produced the .ALI
-      Linker_Options : GPR2.Containers.Value_List;
+      Linker_Options        : GPR2.Containers.Value_List;
       --  Contains the list of pragma Linker_Option present in the source, if
       --  any.
    end record;
@@ -99,11 +127,26 @@ private
    function Dependencies (Self : Object) return GPR2.Containers.Filename_Set
    is (Self.Dependencies);
 
-   function Withed_From_Spec (Self : Object) return GPR2.Containers.Name_Set
-   is (Self.Spec_Imports);
+   function Withed_From_Spec
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
+   is (if Explicit_Only then Self.Spec_Explicit_Imports
+       else Self.Spec_Explicit_Imports.Union (Self.Spec_Implicit_Imports));
 
-   function Withed_From_Body (Self : Object) return GPR2.Containers.Name_Set
-   is (Self.Body_Imports);
+   function Withed_From_Body
+     (Self          : Object;
+      Explicit_Only : Boolean := False) return GPR2.Containers.Name_Set
+   is (if Explicit_Only then Self.Body_Explicit_Imports
+       else Self.Body_Explicit_Imports.Union (Self.Body_Implicit_Imports));
+
+   function Has_Imports (Self : Object) return Boolean
+   is (not Self.Spec_Explicit_Imports.Is_Empty
+       or else not Self.Body_Explicit_Imports.Is_Empty
+       or else not Self.Spec_Implicit_Imports.Is_Empty
+       or else not Self.Body_Implicit_Imports.Is_Empty);
+
+   function Unresolved_Withs (Self : Object) return GPR2.Containers.Name_Set
+   is (Self.Unresolved_Withs);
 
    function Spec_Needs_Body (Self : Object) return Boolean
    is (Self.Needs_Body);

@@ -60,6 +60,21 @@ package GPR2.Build.Tree_Db is
 
    function Source_Option (Self : Object) return Optional_Source_Info_Option;
 
+   function Source_Generation (Self : Object) return Natural
+     with Pre => Self.Is_Defined, Inline;
+   --  Identifies the current state of the views' visible sources. Caches
+   --  derived from them are dropped when it changes.
+
+   procedure Invalidate_Source_Caches (Self : in out Object)
+     with Pre => Self.Is_Defined, Inline;
+   --  To be called whenever the sources visible from a view change. This is
+   --  tree-wide: a view resolves names against its whole closure.
+
+   procedure Update_Runtime_Overrides (Self : Object)
+     with Pre => Self.Is_Defined;
+   --  Recompute runtime overrides for all views after refreshing sources.
+   --  A per-view update can also change the overrides visible to other views.
+
    --  VIEW DATABASE LOOKUP:
 
    function View_Database
@@ -111,6 +126,15 @@ package GPR2.Build.Tree_Db is
    --  particularly useful in case of project extension when an action decides
    --  to finally exdecute, and thus replace the generated object or dependency
    --  file from the extended project by its own generated files.
+
+   procedure Redirect_Consumers
+     (Self     : in out Object;
+      Old      : Artifacts.Object'Class;
+      Value    : Artifacts.Object'Class;
+      Redirect : access function
+                   (Action : in out Actions.Object'Class) return Boolean);
+   --  Offer the consumers of Old to take Value instead: Redirect updates the
+   --  action and returns whether it switched. Old stays in the tree.
 
    function Has_Artifact
      (Self     : Object;
@@ -280,6 +304,10 @@ package GPR2.Build.Tree_Db is
      (Self     : Object;
       Artifact : Artifacts.Object'Class) return Actions.Object'Class;
 
+   function Predecessor_Reference
+     (Self     : aliased in out Object;
+      Artifact : Artifacts.Object'Class) return Action_Reference_Type;
+
    -------------------------
    -- Temp files handling --
    -------------------------
@@ -405,6 +433,9 @@ private
 
       Successors         : Artifact_Actions_Maps.Map;
       Predecessor        : Artifact_Action_Maps.Map;
+
+      Src_Generation     : Natural := 0;
+      --  See Source_Generation
 
       Executing          : Boolean := False;
       First_Single_Exec  : Boolean := False;
@@ -566,6 +597,11 @@ private
      (Self     : Object;
       Artifact : Artifacts.Object'Class) return Actions.Object'Class
    is (Self.Actions (Self.Predecessor (Artifact)));
+
+   function Predecessor_Reference
+     (Self     : aliased in out Object;
+      Artifact : Artifacts.Object'Class) return Action_Reference_Type
+   is (Self.Action_Id_To_Reference (Self.Predecessor (Artifact)));
 
    function Successors
      (Self     : Object;

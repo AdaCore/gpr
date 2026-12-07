@@ -1,0 +1,2 @@
+description: Ensure only files belonging to the closure are built
+driver: python_script

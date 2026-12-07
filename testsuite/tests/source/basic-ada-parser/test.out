@@ -2,6 +2,10 @@
 Loading files-to-parse/function.adb
 Unit name: My_Function
 
+===== FILE generic_numeric_literals.ads=====
+Loading files-to-parse/generic_numeric_literals.ads
+Unit name: Numeric_Defaults
+
 ===== FILE generics_function.ads=====
 Loading files-to-parse/generics_function.ads
 Withed unit name: Toto

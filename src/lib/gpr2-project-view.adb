@@ -313,132 +313,125 @@ package body GPR2.Project.View is
       function Get_Attribute_From_View
         (View : Object) return Project.Attribute.Object
       is
-         function Get_Pack return Pack_Internal.Set.Cursor with Inline;
-         function Get_Attrs return Project.Attribute.Set.Object with Inline;
-
-         ---------------
-         -- Get_Attrs --
-         ---------------
-
-         function Get_Attrs return Project.Attribute.Set.Object is
-         begin
-            if Name.Pack = Project_Level_Scope then
-               return View.Get_RO.Attrs;
-            end if;
-
-            declare
-               Cursor : Pack_Internal.Set.Cursor renames Get_Pack;
-            begin
-               if Pack_Internal.Set.Has_Element (Cursor) then
-                  return Pack_Internal.Set.Element (Cursor).Attrs;
-               else
-                  return Project.Attribute.Set.Empty_Set;
-               end if;
-            end;
-         end Get_Attrs;
-
-         --------------
-         -- Get_Pack --
-         --------------
-
-         function Get_Pack return Pack_Internal.Set.Cursor is
-            Def    : View_Internal.Const_Ref := View.Get_RO;
-            Result : Pack_Internal.Set.Cursor;
-         begin
-            loop
-               Result := Def.Packs.Find (Name.Pack);
-               if Pack_Internal.Set.Has_Element (Result) then
-                  return Result;
-               end if;
-
-               exit when not Def.Extended_Root.Is_Defined;
-
-               Def := Def.Extended_Root.Get_RO;
-            end loop;
-
-            return Result;
-         end Get_Pack;
+         procedure Lookup (Attrs : Project.Attribute.Set.Object);
+         --  Read the tagged attribute set by reference, copying only the
+         --  selected attribute.
 
          Result : Project.Attribute.Object;
-         Attrs  : Project.Attribute.Set.Object renames Get_Attrs;
 
-      begin
-         --  First try to find an exact match
+         ------------
+         -- Lookup --
+         ------------
 
-         Result := Attrs.Element (Name.Attr, Index, At_Pos);
+         procedure Lookup (Attrs : Project.Attribute.Set.Object) is
+         begin
+            --  First try to find an exact match
 
-         if not Found (Result) and then Alias /= No_Attribute_Id then
-            Result := Attrs.Element (Alias.Attr, Index, At_Pos);
-         end if;
+            Result := Attrs.Element (Name.Attr, Index, At_Pos);
 
-         --  Checks for special index matching
-
-         if not Found (Result)
-           and then Index.Is_Defined
-           and then Index.Value'Length > 0
-         then
-            if PRA_Def.Index_Type = PRA.FileGlob_Index
-              or else
-                (PRA_Def.Index_Type = PRA.FileGlob_Or_Language_Index
-                 and then not Self.Has_Language (Name_Type (Index.Value)))
-            then
-               --  The index might match a globbing pattern. In that case
-               --  iterate over the attributes to find one that match the
-               --  index.
-
-               for Attr of Attrs loop
-                  if Attr.Name.Id = Name
-                    or else (Alias /= No_Attribute_Id
-                             and then Attr.Name.Id = Alias)
-                  then
-                     --  We should have a file name. Let's do pattern
-                     --  matching.
-
-                     Check_Matching_Index
-                       (Pattern => Attr,
-                        Result  => Result);
-
-                     --  Note: we need to keep going here as last
-                     --  match will be the one to take into account.
-                  end if;
-               end loop;
+            if not Found (Result) and then Alias /= No_Attribute_Id then
+               Result := Attrs.Element (Alias.Attr, Index, At_Pos);
             end if;
 
-            --  Now if we have a source as index, and haven't found any result
-            --  and the attribute is defined for the source's language, let's
-            --  return it.
-            --  Depending on when this is called, be careful that the view may
-            --  not be fully loaded yet (so of course no source available, but
-            --  worse: check for source will blow because Root_View is not
-            --  set at parse time but a bit later).
+            --  Checks for special index matching
 
             if not Found (Result)
-              and then PRA_Def.Index_Type = PRA.FileGlob_Or_Language_Index
-              and then Self.Has_Source (GPR2.Simple_Name (Index.Value))
+              and then Index.Is_Defined
+              and then Index.Value'Length > 0
             then
-               declare
-                  Src : Build.Source.Object renames
-                          Self.Source (GPR2.Simple_Name (Index.Value));
-               begin
-                  Result := Attribute (View, Name, PAI.Create (Src.Language));
-               end;
-            end if;
+               if PRA_Def.Index_Type = PRA.FileGlob_Index
+                 or else
+                   (PRA_Def.Index_Type = PRA.FileGlob_Or_Language_Index
+                    and then not Self.Has_Language (Name_Type (Index.Value)))
+               then
+                  --  The index might match a globbing pattern. In that case
+                  --  iterate over the attributes to find one that match the
+                  --  index.
 
-            --  Finally, check if an attribute with the "others" index is
-            --  defined.
+                  for Attr of Attrs loop
+                     if Attr.Name.Id = Name
+                       or else (Alias /= No_Attribute_Id
+                                and then Attr.Name.Id = Alias)
+                     then
+                        --  We should have a file name. Let's do pattern
+                        --  matching.
 
-            if not Found (Result)
-              and then PRA_Def.Index_Optional
-            then
-               Result :=
-                 Attrs.Element (Name.Attr, Project.Attribute_Index.I_Others);
+                        Check_Matching_Index
+                          (Pattern => Attr,
+                           Result  => Result);
 
-               if not Found (Result) and then Alias.Attr /= No_Attribute then
+                        --  Note: we need to keep going here as last
+                        --  match will be the one to take into account.
+                     end if;
+                  end loop;
+               end if;
+
+               --  If the index is a source and no result was found, try the
+               --  attribute for the source's language. The view may not yet
+               --  be fully loaded: Root_View is set after parsing, so source
+               --  lookup is not always available at this point.
+
+               if not Found (Result)
+                 and then PRA_Def.Index_Type = PRA.FileGlob_Or_Language_Index
+                 and then Self.Has_Source (GPR2.Simple_Name (Index.Value))
+               then
+                  declare
+                     Src : Build.Source.Object renames
+                             Self.Source (GPR2.Simple_Name (Index.Value));
+                  begin
+                     Result :=
+                       Attribute (View, Name, PAI.Create (Src.Language));
+                  end;
+               end if;
+
+               --  Finally, check if an attribute with the "others" index is
+               --  defined.
+
+               if not Found (Result)
+                 and then PRA_Def.Index_Optional
+               then
                   Result :=
-                    Attrs.Element (Alias.Attr,
-                                   Project.Attribute_Index.I_Others);
+                    Attrs.Element
+                      (Name.Attr, Project.Attribute_Index.I_Others);
+
+                  if not Found (Result)
+                    and then Alias.Attr /= No_Attribute
+                  then
+                     Result :=
+                       Attrs.Element (Alias.Attr,
+                                      Project.Attribute_Index.I_Others);
+                  end if;
                end if;
             end if;
+         end Lookup;
+
+      begin
+         if Name.Pack = Project_Level_Scope then
+            Lookup (View.Get_RO.Attrs);
+         else
+            declare
+               Def    : View_Internal.Const_Ref := View.Get_RO;
+               Cursor : Pack_Internal.Set.Cursor;
+            begin
+               loop
+                  Cursor := Def.Packs.Find (Name.Pack);
+                  exit when Pack_Internal.Set.Has_Element (Cursor)
+                    or else not Def.Extended_Root.Is_Defined;
+
+                  Def := Def.Extended_Root.Get_RO;
+               end loop;
+
+               if Pack_Internal.Set.Has_Element (Cursor) then
+                  declare
+                     Pack : constant Pack_Internal.Set.Constant_Reference_Type
+                       := Def.Packs.Constant_Reference (Cursor);
+                  begin
+                     Lookup (Pack.Attrs);
+                  end;
+               else
+                  Lookup (Project.Attribute.Set.Empty_Set);
+               end if;
+            end;
          end if;
 
          if Name.Pack = Project_Level_Scope
@@ -1102,7 +1095,7 @@ package body GPR2.Project.View is
          if Value.Text = "" then
             Messages.Append
               (Message.Create
-                 (Level   => Message.Error,
+                 (Level   => Message.Critical_Error,
                   Message => "a main cannot have an empty name",
                   Sloc    => Value));
 
@@ -1130,7 +1123,7 @@ package body GPR2.Project.View is
                if Has_Ambiguous_Result then
                   Messages.Append
                     (Message.Create
-                       (Level   => Message.Error,
+                       (Level   => Message.Critical_Error,
                         Message => "multiple sources were found for " &
                           String (Value.Text) &
                           " from project " & String (Self.Name),
@@ -1138,7 +1131,7 @@ package body GPR2.Project.View is
                else
                   Messages.Append
                     (Message.Create
-                       (Level   => Message.Error,
+                       (Level   => Message.Critical_Error,
                         Message =>
                         '"' & String (Value.Text) &
                           """ is not a source of project " &
@@ -1183,10 +1176,17 @@ package body GPR2.Project.View is
      (Self               : Object;
       Include_Self       : Boolean := False;
       Include_Extended   : Boolean := False;
-      Include_Aggregated : Boolean := False)
+      Include_Aggregated : Boolean := False;
+      Use_Cache          : Boolean := True)
       return GPR2.Project.View.Vector.Object
    is
       procedure Add (V : GPR2.Project.View.Object);
+
+      Cached : View_Internal.Closure_Cache_Value renames
+                 View_Internal.Get_RW (Self).Closure_Cache
+                   (Include_Self, Include_Extended, Include_Aggregated);
+      --  Walking the imports of the whole closure is costly, and the result
+      --  only changes with the tree itself, so it is kept until Clear_Cache.
 
       Closure_Views : GPR2.Project.View.Vector.Object;
       Todo          : GPR2.Project.View.Vector.Object;
@@ -1208,6 +1208,10 @@ package body GPR2.Project.View is
          end if;
       end Add;
    begin
+      if Use_Cache and then Cached.Computed then
+         return Cached.Views;
+      end if;
+
       Add (Self);
 
       while not Todo.Is_Empty loop
@@ -1227,6 +1231,10 @@ package body GPR2.Project.View is
          for Imp of V.Limited_Imports loop
             Add (Imp);
          end loop;
+
+         if View_Internal.Get_RO (V).Has_Runtime_Dependency then
+            Add (V.Tree.Runtime_Project);
+         end if;
 
          if V.Is_Extending then
             --  Even when Included_Extended is set, we need to walk through
@@ -1248,9 +1256,37 @@ package body GPR2.Project.View is
          Closure_Views.Delete_First;
       end if;
 
+      if Use_Cache then
+         Cached := (Computed => True, Views => Closure_Views);
+      end if;
+
       return Closure_Views;
    end Closure;
 
+
+   -------------
+   -- Compare --
+   -------------
+
+   function Compare (Left, Right : Object) return Comparison_Result is
+   begin
+      if Left = Right then
+         return Equal;
+      end if;
+
+      declare
+         L_Id : GPR2.View_Ids.View_Id renames Get_RO (Left).Unique_Id;
+         R_Id : GPR2.View_Ids.View_Id renames Get_RO (Right).Unique_Id;
+      begin
+         if L_Id = R_Id then
+            return Equal;
+         elsif L_Id < R_Id then
+            return Less;
+         else
+            return Greater;
+         end if;
+      end;
+   end Compare;
 
    ---------------------
    -- Compiler_Prefix --
@@ -1584,6 +1620,30 @@ package body GPR2.Project.View is
       return not View_Internal.Get_RO (Self).Trees.Imports.Is_Empty;
    end Has_Imports;
 
+   ----------------------------
+   -- Has_Interface_Closure --
+   ----------------------------
+
+   function Has_Interface_Closure (Self : Object) return Boolean is
+      Db : constant GPR2.Build.View_Db.Object :=
+             (if Self.Kind in K_Aggregate | K_Configuration
+              then GPR2.Build.View_Db.Undefined
+              else Self.View_Db);
+   begin
+      if Db.Is_Defined and then Db.Interface_Closure_Computed then
+         return not Db.Interface_Closure_Is_Empty;
+      end if;
+
+      return not Self.Interface_Closure.Is_Empty;
+   end Has_Interface_Closure;
+
+   ---------------------------
+   -- Has_Interface_Sources --
+   ---------------------------
+
+   function Has_Interface_Sources (Self : Object) return Boolean is
+     (not Get_RO (Self).Interface_Sources.Is_Empty);
+
    ------------------
    -- Has_Language --
    ------------------
@@ -1655,6 +1715,16 @@ package body GPR2.Project.View is
 
    -----------------
    -- Has_Package --
+   -------------------
+   -- Has_Own_Units --
+   -------------------
+
+   function Has_Own_Units (Self : Object) return Boolean is
+   begin
+      return Self.Kind in With_Object_Dir_Kind
+        and then Self.View_Db.Has_Own_Units;
+   end Has_Own_Units;
+
    -----------------
 
    function Has_Package
@@ -2701,11 +2771,19 @@ package body GPR2.Project.View is
    --------------------
 
    function Namespace_Roots (Self : Object) return Set.Object is
+      Cached : View_Internal.Namespace_Roots_Cache_Value renames
+                 View_Internal.Get_RW (Self).NS_Roots_Cache;
       Result : Set.Object;
    begin
+      if Cached.Computed then
+         return Cached.Views;
+      end if;
+
       for Id of Get_RO (Self).Root_Views loop
          Result.Include (Self.Tree_Int.Instance_Of (Id));
       end loop;
+
+      Cached := (Computed => True, Views => Result);
 
       return Result;
    end Namespace_Roots;

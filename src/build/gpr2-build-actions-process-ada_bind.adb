@@ -20,12 +20,12 @@ with GPR2.Build.Actions.Process.Link;
 with GPR2.Build.Actions.Process.Link_Options_Insert;
 with GPR2.Build.Actions.Process.Post_Bind;
 with GPR2.Build.Actions.Thread.Lib_Copy;
-with GPR2.Build.ALI_Parser;
 with GPR2.Build.Compilation_Unit;
 pragma Warnings (Off);
 with GPR2.Build.Source.Sets;
 pragma Warnings (On);
 with GPR2.Build.Tree_Db;
+with GPR2.Build.View_Db;
 with GPR2.Build.External_Options;
 with GPR2.Message;
 with GPR2.Project.Attribute;
@@ -36,6 +36,7 @@ with GPR2.Project.View.Vector;
 pragma Warnings (On);
 with GPR2.Project.Tree;
 with GPR2.Source_Reference;
+with GPR2.View_Ids;
 
 package body GPR2.Build.Actions.Process.Ada_Bind is
 
@@ -44,6 +45,7 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
                 ("GPR.BUILD.ACTIONS.PROCESS.ADA_BIND", GNATCOLL.Traces.Off);
 
    use GNAT;
+   use type GPR2.View_Ids.View_Id;
 
    package PRA renames GPR2.Project.Registry.Attribute;
    package PAI renames GPR2.Project.Attribute_Index;
@@ -192,7 +194,6 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
                           Self.View.Attribute
                             (PRA.Compiler.Mapping_Body_Suffix,
                              PAI.Create (Ada_Language)).Value.Text;
-         use Standard.Ada.Characters.Handling;
 
       begin
          if Map_File.FD /= Invalid_FD and then Map_File.FD /= Null_FD then
@@ -201,7 +202,7 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
                   declare
                      Ali : constant Path_Name.Object := Ali_In.Ali.Path;
                      Key : constant String :=
-                       To_Lower (String (Ali_In.CU.Name))
+                       To_Lower_Fast (String (Ali_In.CU.Name))
                        & (if Ali_In.CU.Main_Part = S_Spec
                           then S_Suffix
                           else B_Suffix);
@@ -402,9 +403,10 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
       else
 
          --  If at least one imported library is shared, gnatbind must also be
-         --  called with the -shared flag.
+         --  called with the -shared flag. Use the closure to include imports
+         --  inherited from extended projects.
 
-         for Imported_View of Self.Ctxt.Imports (Recursive => True) loop
+         for Imported_View of Self.Ctxt.Closure loop
             if Imported_View.Is_Library
               and then Imported_View.Is_Shared_Library
             then
@@ -856,6 +858,13 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
 
       function Add_Dependency (Unit : Name_Type) return Boolean;
 
+      function Already_Analyzed (Unit : Name_Type) return Boolean;
+      --  Whether Unit has been seen already. Analyzed holds the units seen
+      --  since the last reset, and when Analyzed_Covers_Pre is set the
+      --  pre-analyzed ones count as seen too. Keeping the two sets apart
+      --  avoids copying Pre_Analyzed, which spans the whole closure, each
+      --  time an ALI is parsed.
+
       --------------------
       -- Add_Dependency --
       --------------------
@@ -977,7 +986,7 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
             if not Comp.Parse_Ali then
                Self.Tree.Reporter.Report
                  (Message.Create
-                    (Message.Error,
+                    (Message.Critical_Error,
                      "Incorrectly formatted ali file """
                      & Comp.Dependency_File.Path.String_Value
                      & '"',
@@ -991,14 +1000,14 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
             --  Self.Analyzed instead would cost O (Self.Analyzed'Length) on
             --  each analyzed unit, hence quadratic in the size of the closure.
 
-            for Dep of Comp.ALI.Withed_From_Spec loop
-               if not Self.Analyzed.Contains (Dep) then
+            for Dep of Comp.ALI_Withed_From_Spec loop
+               if not Already_Analyzed (Dep) then
                   To_Analyze_From_Ali.Include (Dep);
                end if;
             end loop;
 
-            for Dep of Comp.ALI.Withed_From_Body loop
-               if not Self.Analyzed.Contains (Dep) then
+            for Dep of Comp.ALI_Withed_From_Body loop
+               if not Already_Analyzed (Dep) then
                   To_Analyze_From_Ali.Include (Dep);
                end if;
             end loop;
@@ -1022,6 +1031,15 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
          return True;
       end Add_Dependency;
 
+      ----------------------
+      -- Already_Analyzed --
+      ----------------------
+
+      function Already_Analyzed (Unit : Name_Type) return Boolean
+      is (Self.Analyzed.Contains (Unit)
+          or else (Self.Analyzed_Covers_Pre
+                   and then Self.Pre_Analyzed.Contains (Unit)));
+
    begin
       if From_ALI then
          To_Analyze_From_Ali := Imports;
@@ -1030,7 +1048,8 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
          --  as analyzed (so that they're not added twice, duplicating the
          --  processing time).
 
-         Self.Analyzed := Self.Pre_Analyzed;
+         Self.Analyzed.Clear;
+         Self.Analyzed_Covers_Pre := True;
       else
          To_Analyze_From_Ada := Imports;
       end if;
@@ -1050,7 +1069,12 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
          begin
             if Dep_From_Ali then
                To_Analyze_From_Ali.Delete_First;
-               Self.Analyzed.Insert (Unit, Pos, Inserted);
+
+               if Already_Analyzed (Unit) then
+                  Inserted := False;
+               else
+                  Self.Analyzed.Insert (Unit, Pos, Inserted);
+               end if;
             else
                To_Analyze_From_Ada.Delete_First;
                Self.Pre_Analyzed.Insert (Unit, Pos, Inserted);
@@ -1078,103 +1102,119 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
       Scope      : Containers.Name_Set;
       To_Analyze : Extended_Interface_Map.Map;
 
-      function Find_Lib_Copy
-        return Actions.Thread.Lib_Copy.Object;
-      --  Look for a Lib_Copy action among the successors of Comp's
-      --  Local_Ali_File output.
+      function Find_Lib_Copy return Action_Id_Holder.Holder;
+      --  The UID of the Lib_Copy action among the successors of Comp's
+      --  Local_Ali_File output, empty if there is none.
+
+      Intf_CU   : Compilation_Unit.Object;
+      Intf_Old  : Artifacts.Files.Object;
+      Intf_Copy : Artifacts.Files.Object;
+      --  The unit that joins the library interface, its ALI in the object
+      --  directory and the copy in the library ALI directory, for
+      --  Redirect_Ali_Input
+
+      function Redirect_Ali_Input
+        (Action : in out Actions.Object'Class) return Boolean;
+      --  Whether Action tracks Intf_CU through Intf_Old and now takes
+      --  Intf_Copy
 
       -------------------
       -- Find_Lib_Copy --
       -------------------
 
-      function Find_Lib_Copy
-        return Actions.Thread.Lib_Copy.Object is
+      function Find_Lib_Copy return Action_Id_Holder.Holder is
       begin
          for Action of Self.Tree.Successors (Comp.Local_Ali_File) loop
             if Action in Actions.Thread.Lib_Copy.Object'Class then
-               return Actions.Thread.Lib_Copy.Object (Action);
+               return Action_Id_Holder.To_Holder (Action.UID);
             end if;
          end loop;
 
-         return Actions.Thread.Lib_Copy.Undefined;
+         return Action_Id_Holder.Empty_Holder;
       end Find_Lib_Copy;
 
-      Lib_Copy : Actions.Thread.Lib_Copy.Object :=
-        Actions.Thread.Lib_Copy.Undefined;
+      ------------------------
+      -- Redirect_Ali_Input --
+      ------------------------
+
+      function Redirect_Ali_Input
+        (Action : in out Actions.Object'Class) return Boolean
+      is
+         use GPR2.Project;
+         use type GPR2.Project.View.Object;
+
+         View : constant GPR2.Project.View.Object := Intf_CU.Owning_View;
+
+      begin
+         if Action not in Object'Class then
+            return False;
+         end if;
+
+         declare
+            Bind : Object'Class renames Object'Class (Action);
+            Pos  : constant ALI_Input_Maps.Cursor :=
+                     Bind.ALI_Inputs.Find (Intf_CU.Name);
+         begin
+            if not ALI_Input_Maps.Has_Element (Pos)
+              or else ALI_Input_Maps.Element (Pos).Ali.Path /= Intf_Old.Path
+            then
+               return False;
+            end if;
+
+            --  The bind action has the old local Ali as input, so we need to
+            --  update it to the one in the Library_ALI_Dir, but only if used
+            --  as an external library: within the library the binder needs to
+            --  use the local version.
+            --  We also ignore the encapsulated case, since the library cannot
+            --  be used as external library for an Ada binder.
+
+            if View = Bind.Ctxt
+              or else (Bind.Ctxt.Is_Library
+                       and then Bind.Ctxt.Library_Standalone = Encapsulated)
+              or else (not View.Is_Library
+                       and then Bind.Ctxt.Closure
+                                  (False, True, True).Contains (View))
+            then
+               return False;
+            end if;
+
+            Bind.ALI_Inputs.Replace_Element
+              (Pos,
+               (Ali      => Intf_Copy,
+                CU       => ALI_Input_Maps.Element (Pos).CU,
+                Explicit => ALI_Input_Maps.Element (Pos).Explicit));
+
+            return True;
+         end;
+      end Redirect_Ali_Input;
+
+      Lib_Copy : Action_Id_Holder.Holder;
    begin
       --  First pass: adjust the Db dependencies to take into account potential
       --  new dependencies between From_CU and the list of imports
 
-      if not (Comp.Withed_Units_From_Spec.Is_Empty
-              and then Comp.Withed_Units_From_Body.Is_Empty)
+      if Comp.ALI_Has_Imports
         and then not Self.On_Ada_Dependencies (Comp.Withed_Units, True)
       then
          return False;
       end if;
 
-      declare
-         D_Line_Only : GPR2.Containers.Name_Set;
-         --  Units this compilation semantically depends on (per the ALI's
-         --  D-lines) that never appear as a with-clause anywhere -- the
-         --  compiler references them implicitly (e.g. System.Concat_N for
-         --  multi-operand string concatenation, System.Scalar_Values for
-         --  certain range checks). gnatbind's own closure discovery expands
-         --  via with-clauses only, so it would never find such a unit on its
-         --  own.
-         --
-         --  This matters only for units the project itself overrides
-         --  (Overridden_From_Runtime): if such a unit is never compiled, both
-         --  gnatbind and the linker silently fall back to the toolchain's
-         --  installed, un-overridden copy instead of the project's own --
-         --  no error, just wrong code silently linked in. For an ordinary
-         --  project unit this problem cannot occur: it is not shadowing
-         --  anything, so whichever copy gets used is the only copy that
-         --  exists, and it is already reached through the project's normal
-         --  with-clause-driven compilation regardless of D-lines. That is
-         --  why every candidate found here is filtered down to
-         --  Overridden_From_Runtime units only, below.
-      begin
-         for Dep_File of Comp.ALI.Dependencies loop
-            if GPR2.Is_Simple_Name (Dep_File) then
-               declare
-                  Src : constant GPR2.Build.Source.Object :=
-                          Self.Ctxt.Visible_Source (Dep_File);
-               begin
-                  if Src.Is_Defined and then Src.Has_Units then
-                     for U of Src.Units loop
-                        case U.Kind is
-                           when S_No_Body | S_Separate =>
-                              null;
+      --  ALI D-lines also name compiler-implicit runtime dependencies.
+      --  Keep local overrides in the bind closure.
 
-                           when S_Spec | S_Body =>
-                              if U.Name'Length > 0 then
-                                 declare
-                                    CU : constant Compilation_Unit.Object :=
-                                      Self.Ctxt.Namespace_Roots.
-                                        First_Element.Unit
-                                          (Name_Type (U.Name));
-                                 begin
-                                    if CU.Is_Defined
-                                      and then CU.Overridden_From_Runtime
-                                    then
-                                       D_Line_Only.Include
-                                         (Name_Type (U.Name));
-                                    end if;
-                                 end;
-                              end if;
-                        end case;
-                     end loop;
-                  end if;
-               end;
+      if Self.Ctxt.View_Db.Has_Runtime_Overrides then
+         declare
+            D_Line_Only : constant Containers.Name_Set :=
+                            Self.Ctxt.View_Db.Runtime_Dependencies
+                              (Comp.ALI_Dependencies);
+         begin
+            if not D_Line_Only.Is_Empty
+              and then not Self.On_Ada_Dependencies (D_Line_Only, True)
+            then
+               return False;
             end if;
-         end loop;
-
-         if not D_Line_Only.Is_Empty
-           and then not Self.On_Ada_Dependencies (D_Line_Only, True)
-         then
-            return False;
-         end if;
-      end;
+         end;
+      end if;
 
       --  Second stage: look if the library interface needs to be adjusted with
       --  a required new dependency
@@ -1272,11 +1312,48 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
 
                      Lib_Copy := Find_Lib_Copy;
 
-                     if Lib_Copy.Is_Defined then
-                        Actions.Thread.Lib_Copy.Object'Class
-                          (Self.Tree.Action_Id_To_Reference
-                             (Lib_Copy.UID).Element.all)
-                          .Add_Unit_To_Lib_Interface (CU);
+                     if not Lib_Copy.Is_Empty then
+                        declare
+                           Dep : constant Path_Name.Object :=
+                                   New_Comp.Dependency_File.Path;
+                           Lib : constant GPR2.Project.View.Object :=
+                                   Lib_Copy.Element.View;
+                           Old : constant Artifacts.Files.Object :=
+                                   New_Comp.Intf_Ali_File;
+                           Copy : constant Artifacts.Files.Object :=
+                                    Artifacts.Files.Create
+                                      (Lib.Library_Ali_Directory.Compose
+                                         (Dep.Simple_Name));
+                        begin
+                           if not Actions.Thread.Lib_Copy.Object'Class
+                                    (Self.Tree.Action_Id_To_Reference
+                                       (Lib_Copy.Element).Element.all)
+                                    .Add_Interface_Unit (CU, Dep)
+                           then
+                              return False;
+                           end if;
+
+                           --  The unit joins the interface here, after its
+                           --  compile action was created with the ALI of the
+                           --  object directory.
+
+                           Compile.Ada.Object'Class
+                             (Self.Tree.Action_Id_To_Reference
+                                (UID).Element.all)
+                             .Change_Intf_Ali_File (Copy.Path);
+
+                           --  Hand the copy to the binders that were given
+                           --  the object directory ALI
+
+                           if Old.Path /= Copy.Path then
+                              Intf_CU   := CU;
+                              Intf_Old  := Old;
+                              Intf_Copy := Copy;
+
+                              Self.Tree.Redirect_Consumers
+                                (Old, Copy, Redirect_Ali_Input'Access);
+                           end if;
+                        end;
                      end if;
                   end if;
 
@@ -1351,7 +1428,13 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
      (Self : in out Object) return Boolean
    is
       use type GPR2.Project.View.Object;
-      Deps : Containers.Name_Set;
+      Deps         : Containers.Name_Set;
+      Has_Lib_Copy : constant Boolean :=
+        Self.Ctxt.Is_Library
+        and then
+          Self.Tree.Has_Action (Actions.Thread.Lib_Copy.Create (Self.Ctxt));
+      --  Whether the view has a library copy action to feed
+
    begin
       --  Now add our explicit inputs
 
@@ -1384,6 +1467,28 @@ package body GPR2.Build.Actions.Process.Ada_Bind is
 
             if Link.Is_Defined and then Ada_Comp.Object_File.Is_Defined then
                Self.Tree.Add_Input (Link.UID, Ada_Comp.Object_File);
+            end if;
+
+            --  The compile action of a root is created here, so this is where
+            --  the library copy action is told about it
+
+            --  Roots is not the interface: the Roots attribute adds entry
+            --  points to it, and a standalone library must copy its
+            --  interface only.
+
+            if Has_Lib_Copy
+              and then (not Self.Ctxt.Is_Library_Standalone
+                        or else Self.Ctxt.Is_Interface_Unit (CU.Name))
+            then
+               if not Actions.Thread.Lib_Copy.Object'Class
+                        (Self.Tree.Action_Id_To_Reference
+                           (Actions.Thread.Lib_Copy.Create (Self.Ctxt))
+                           .Element.all)
+                        .Add_Interface_Unit
+                          (CU, Ada_Comp.Dependency_File.Path)
+               then
+                  return False;
+               end if;
             end if;
          end;
       end loop;

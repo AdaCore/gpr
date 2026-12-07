@@ -820,7 +820,7 @@ package body Update_Sources_List is
                         if Units.Contains (Unit.Index) then
                            Messages.Append
                              (Message.Create
-                                (Message.Error,
+                                (Message.Critical_Error,
                                  "file "
                                  & String (Full_Name (File.Path))
                                  & " contains duplicated units """
@@ -999,6 +999,16 @@ package body Update_Sources_List is
                   --  Parse the source to get unit and update its kind if
                   --  needed.
 
+                  --  Preprocessing may hide the unit name. Seed the naming
+                  --  result so parsing can still refine the subunit kind
+                  --  and preserve imports preceding preprocessing.
+
+                  Source.Update_Unit
+                    (Unit_Info.Create
+                       (Unit_Name => Unit_Name,
+                        Index     => No_Index,
+                        Kind      => Kind));
+
                   Build.Source_Base.Ada_Parser.Compute
                     (File_Reader      => Tree.File_Reader,
                      State            => Parser_State,
@@ -1141,7 +1151,8 @@ package body Update_Sources_List is
                return True;
             end if;
 
-            exit when Stop_On_Error and then Tree.Log_Messages.Has_Error;
+            exit when Stop_On_Error
+              and then Tree.Log_Messages.Has_Critical_Error;
          end loop;
 
          return False;
@@ -1280,7 +1291,7 @@ package body Update_Sources_List is
          then
             Messages.Append
               (Message.Create
-                 (Message.Error,
+                 (Message.Critical_Error,
                   "source file """ & String (S) & """ not found",
                   (if Data.View.Has_Attribute (PRA.Source_List_File)
                    then Data.View.Attribute (PRA.Source_List_File)
@@ -1331,7 +1342,7 @@ package body Update_Sources_List is
                     ((if Data.View.Has_Attribute (PRA.Source_Files)
                      or else Data.View.Has_Attribute (PRA.Source_List_File)
                      then Message.Warning
-                     else Message.Error),
+                     else Message.Critical_Error),
                      "source file """ & A.Value.Text
                      & """ for unit """ & A.Index.Text
                      & """ not found",
@@ -1347,7 +1358,7 @@ package body Update_Sources_List is
             if not Is_Simple_Name (Filename_Type (A.Value.Text)) then
                Messages.Append
                  (Message.Create
-                    (Message.Error,
+                    (Message.Critical_Error,
                      "source file """ & A.Value.Text
                      & """ for unit """ & A.Index.Text
                      & """ must be a simple filename",
@@ -1359,7 +1370,7 @@ package body Update_Sources_List is
                     ((if Data.View.Has_Attribute (PRA.Source_Files)
                      or else Data.View.Has_Attribute (PRA.Source_List_File)
                      then Message.Warning
-                     else Message.Error),
+                     else Message.Critical_Error),
                      "source file """ & A.Value.Text
                      & """ for unit """ & A.Index.Text
                      & """ not found",

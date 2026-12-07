@@ -8,6 +8,7 @@
 with GPR2.Build.Source;
 with GPR2.Build.Source_Base.Vectors;
 with GPR2.Build.Compilation_Unit.Maps;
+with GPR2.Containers;
 with GPR2.Log;
 with GPR2.Path_Name;
 with GPR2.Path_Name.Set;
@@ -140,6 +141,10 @@ package GPR2.Build.View_Db is
      with Pre => Self.Is_Defined and then Self.Interface_Closure_Computed;
    --  The cached interface closure of the view
 
+   function Interface_Closure_Is_Empty (Self : Object) return Boolean
+     with Pre => Self.Is_Defined and then Self.Interface_Closure_Computed;
+   --  Whether the cached closure is empty, without copying it
+
    function Interface_Closure_Computed (Self : Object) return Boolean
      with Pre => Self.Is_Defined;
    --  Whether the interface closure of the view has already been computed and
@@ -171,6 +176,21 @@ package GPR2.Build.View_Db is
      (Self : Object; Overridden_From_Runtime : Boolean := False)
       return Build.Compilation_Unit.Maps.Map
      with Pre => Self.Is_Defined and then Self.Source_Option >= Sources_Units;
+
+   function Has_Own_Units (Self : Object) return Boolean
+     with Pre => Self.Is_Defined and then Self.Source_Option >= Sources_Units;
+   --  Whether Own_Units would return anything, without building the map
+
+   function Has_Runtime_Overrides (Self : Object) return Boolean
+     with Pre => Self.Is_Defined and then Self.Source_Option >= Sources_Units;
+   --  Whether visible sources belong to runtime-overriding units in the
+   --  view's namespace. Computed when sources are refreshed.
+
+   function Runtime_Dependencies
+     (Self         : Object;
+      Dependencies : Containers.Filename_Set) return Containers.Name_Set
+     with Pre => Self.Is_Defined and then Self.Source_Option >= Sources_Units;
+   --  Runtime-overriding units named by simple ALI dependency filenames.
 
    function View (Self : Object) return GPR2.Project.View.Object
      with Pre => Self.Is_Defined;
