@@ -1458,63 +1458,94 @@ package body GPR2.Build.Actions.Process.Compile is
          end;
       end if;
 
-      for Path of Self.Dependencies loop
+      if Self.Dep_File.Is_Defined then
          declare
-            Src      : constant GPR2.Build.Source.Object :=
-                         Self.Ctxt.Visible_Source
-                           (Path_Name.Simple_Name (Path.Filename));
-            Root_Dir : constant Path_Name.Object :=
-                         Self.Ctxt.Tree.Root_Project.Dir_Name;
-            use type GPR2.Project.View.Object;
-
+            Deps : constant GPR2.Build.Dependencies.Set := Self.Dependencies;
          begin
-            if Src.Is_Defined
-              and then not Src.Has_Units
-              and then Src.Kind = S_Spec
-              and then Src.Owning_View /= Self.Ctxt
-            then
-               if Src.Owning_View.Has_Interfaces
-                 and then not Src.Owning_View.Interface_Sources.Contains
-                   (Src.Path_Name.Simple_Name)
-               then
-                  Self.Tree.Reporter.Report
-                    (GPR2.Message.Create
-                       (GPR2.Message.Critical_Error,
-                        '"'
-                        & String (Self.Src.Path_Name.Relative_Path (Root_Dir))
-                        & """ cannot import """
-                        & String (Src.Path_Name.Relative_Path (Root_Dir))
-                        & """:" & ASCII.LF
-                        & " it is not part of the interfaces of its "
-                        & "project """ & String (Src.Owning_View.Name) & '"',
-                        GPR2.Source_Reference.Create
-                          (Self.Ctxt.Path_Name.Value, 0, 0)));
-                  Result := False;
-               end if;
+            if Deps.Is_Empty then
+               Self.Tree.Reporter.Report
+                 ("file """
+                  & Self.Dep_File.Path.String_Value
+                  & """ is missing or is wrongly formatted",
+                  To_Stderr => True,
+                  Level     => GPR2.Message.Important);
+               Result := False;
+            else
+               for Path of Deps loop
+                  declare
+                     Src      : constant GPR2.Build.Source.Object :=
+                       Self.Ctxt.Visible_Source
+                         (Path_Name.Simple_Name (Path.Filename));
+                     Root_Dir : constant Path_Name.Object :=
+                       Self.Ctxt.Tree.Root_Project.Dir_Name;
+                     use type GPR2.Project.View.Object;
 
-               if Self.Tree.Build_Options.No_Indirect_Imports
-                 and then not Self.View.Imports.Contains (Src.Owning_View)
-                 and then
-                   not Self.View.Limited_Imports.Contains (Src.Owning_View)
-               then
-                  Self.Tree.Reporter.Report
-                    (GPR2.Message.Create
-                       (GPR2.Message.Critical_Error,
-                        '"'
-                        & String (Self.Src.Path_Name.Relative_Path (Root_Dir))
-                        & """ cannot import """
-                        & String (Src.Path_Name.Relative_Path (Root_Dir))
-                        & ":" & ASCII.LF
-                        & " """ & String (Self.View.Name)
-                        & """ does not directly import project """ &
-                          String (Src.Owning_View.Name) & """",
-                        GPR2.Source_Reference.Create
-                          (Self.Ctxt.Path_Name.Value, 0, 0)));
-                  Result := False;
-               end if;
+                  begin
+                     if Src.Is_Defined
+                       and then not Src.Has_Units
+                       and then Src.Kind = S_Spec
+                       and then Src.Owning_View /= Self.Ctxt
+                     then
+                        if Src.Owning_View.Has_Interfaces
+                          and then
+                            not Src.Owning_View.Interface_Sources.Contains
+                                  (Src.Path_Name.Simple_Name)
+                        then
+                           Self.Tree.Reporter.Report
+                             (GPR2.Message.Create
+                                (GPR2.Message.Critical_Error,
+                                 '"'
+                                 & String
+                                     (Self.Src.Path_Name.Relative_Path
+                                        (Root_Dir))
+                                 & """ cannot import """
+                                 & String
+                                     (Src.Path_Name.Relative_Path (Root_Dir))
+                                 & """:"
+                                 & ASCII.LF
+                                 & " it is not part of the interfaces of its "
+                                 & "project """
+                                 & String (Src.Owning_View.Name)
+                                 & '"',
+                                 GPR2.Source_Reference.Create
+                                   (Self.Ctxt.Path_Name.Value, 0, 0)));
+                           Result := False;
+                        end if;
+
+                        if Self.Tree.Build_Options.No_Indirect_Imports
+                          and then
+                            not Self.View.Imports.Contains (Src.Owning_View)
+                          and then
+                            not Self.View.Limited_Imports.Contains
+                                  (Src.Owning_View)
+                        then
+                           Self.Tree.Reporter.Report
+                             (GPR2.Message.Create
+                                (GPR2.Message.Critical_Error,
+                                 '"'
+                                 & String
+                                     (Self.Src.Path_Name.Relative_Path
+                                        (Root_Dir))
+                                 & """ cannot import """
+                                 & String
+                                     (Src.Path_Name.Relative_Path (Root_Dir))
+                                 & ":"
+                                 & ASCII.LF
+                                 & " """
+                                 & String (Self.View.Name)
+                                 & """ does not directly import project """
+                                 & String (Src.Owning_View.Name)
+                                 & """",
+                                 GPR2.Source_Reference.Create
+                                   (Self.Ctxt.Path_Name.Value, 0, 0)));
+                           Result := False;
+                        end if;
+                     end if;
+                  end;
+               end loop;
             end if;
          end;
-      end loop;
+      end if;
 
       return Result;
    end Post_Execution;

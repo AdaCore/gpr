@@ -1,0 +1,2 @@
+description: Report invalid Makefile and ALI dependencies produced by custom drivers
+driver: python_script
