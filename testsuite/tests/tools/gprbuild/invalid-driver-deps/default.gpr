@@ -1,0 +1,27 @@
+project Default is
+
+   Spoil := External ("SPOIL", "");
+   Lang := External ("TEST_LANGUAGE", "C");
+
+   for Languages use (Lang);
+   for Source_Dirs use ("src");
+   for Object_Dir use "obj/" & Lang;
+   for Exec_Dir use "obj/" & Lang;
+   case Lang is
+      when "Ada" =>
+         for Main use ("main.adb");
+      when others =>
+         for Main use ("main.c");
+   end case;
+
+   package Compiler is
+      case Spoil is
+         when "Yes" =>
+            for Driver ("C") use External ("TEST_DRIVER");
+            for Driver ("Ada") use External ("TEST_DRIVER");
+         when others =>
+            null;
+      end case;
+   end Compiler;
+
+end Default;

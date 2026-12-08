@@ -1,0 +1,6 @@
+file "/obj/C/main.d" is missing or is wrongly formatted
+[C Compile] main.c (default.gpr) failed.
+Hi there
+main.ali: error: failed to analyze the ALI file
+[Ada Compile] main.adb (default.gpr) failed.
+Hi there
