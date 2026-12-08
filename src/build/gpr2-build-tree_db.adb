@@ -416,7 +416,8 @@ package body GPR2.Build.Tree_Db is
          else GNATCOLL.OS.Temp.System_Temp_Dir);
       File : constant GPR2.Utils.File_IO.Temp_File :=
         GPR2.Utils.File_IO.Create_Temp_File
-          (String (Prefix), String (Extension), Dir, Bounded_Path);
+          (String (Prefix), String (Extension), Dir, Bounded_Path,
+           Reporter => Self.Reporter);
    begin
       return (Path_Len => File.Path'Length,
               FD       => File.FD,

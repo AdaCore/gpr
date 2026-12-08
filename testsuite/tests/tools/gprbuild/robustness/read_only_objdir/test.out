@@ -7,7 +7,7 @@ $ gprclean -Pprj
 read only obj dir:
 $ chmod 0x555 obj/prj
 $ gprbuild -Pprj -p -j1 --temp-dir=obj
-cannot create temporary file /obj/prj/.ada_inc_path.tmp
+error: cannot create temporary file "/obj/prj/.ada_inc_path.tmp": possibly insufficient permissions or pathname too long
 [Ada Compile] pkg.ads (prj.gpr) failed.
 $ gprclean -Pprj -v
 
