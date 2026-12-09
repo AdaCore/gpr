@@ -510,7 +510,8 @@ begin
             (Opt.Tree,
              Opt.Build_Options,
              With_Static_Completion => True,
-             Populate_Mains_Only    => False)
+             Populate_Mains_Only    => False,
+             With_Externally_Built  => True)
    then
       return To_Exit_Status (E_Abort);
    end if;
