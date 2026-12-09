@@ -7,12 +7,14 @@
 with Ada.Exceptions;
 with GNATCOLL.Buffer;
 with GNATCOLL.Traces;
+with GNATCOLL.Utils;
 
 package body GPR2.Build.Makefile_Parser is
 
    Scan_Makefile_Error : exception;
 
    package GB renames GNATCOLL.Buffer;
+   package GU renames GNATCOLL.Utils;
 
    Traces : constant GNATCOLL.Traces.Trace_Handle :=
               GNATCOLL.Traces.Create
@@ -74,6 +76,16 @@ package body GPR2.Build.Makefile_Parser is
                      --  We found a '\' at the end of a line, we will expect to
                      --  find other dependencies in the next line.
                      Multi_Line := True;
+                  end if;
+
+               elsif File.Check ("""") then
+
+                  --  A double quote needs no escaping in a Makefile, so the
+                  --  backslash is part of the filename.
+
+                  if not Started and then not Skipping then
+                     Start := File.Current_Position - 1;
+                     Started := True;
                   end if;
 
                else
@@ -403,8 +415,12 @@ package body GPR2.Build.Makefile_Parser is
          end loop;
 
          --  Return the actual object name, or an empty string if we reached
-         --  EOF before finding one.
-         return (if EOF then "" else File.Token (First, Last));
+         --  EOF before finding one. Makefile targets use a backslash to
+         --  escape spaces and $$ for a literal dollar sign.
+         return
+           (if EOF then ""
+            else GU.Replace
+              (GU.Replace (File.Token (First, Last), "\ ", " "), "$$", "$"));
       end Next_Object;
 
    end IO;
@@ -489,7 +505,8 @@ package body GPR2.Build.Makefile_Parser is
 
                   --  Fetch a dependency
                   declare
-                     Token : constant String := IO.Fetch_Dependency (Reader);
+                     Token : constant String :=
+                       GU.Replace (IO.Fetch_Dependency (Reader), "$$", "$");
                   begin
                      if not Is_Time_Stamp (Token) then
                         declare
