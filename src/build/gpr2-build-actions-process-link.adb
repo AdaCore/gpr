@@ -287,10 +287,13 @@ package body GPR2.Build.Actions.Process.Link is
          end if;
 
          if Rpath_Origin.Is_Defined then
-            if Path = Runtime_Dir then
+            if Path = Runtime_Dir and then not Self.View.Tree.Is_Cross_Target
+            then
                --  Keep an absolute runtime path first so installed libraries
-               --  can find it after relocation. Also emit the relative path:
-               --  cross linkers search absolute RPATHs inside the sysroot.
+               --  can find it after relocation. This is only useful for
+               --  native targets. Cross targets only need the relative path,
+               --  which is used by cross linkers to search absolute RPATHs
+               --  inside the sysroot.
 
                Append (Rpath, String (Path.Dir_Name));
                Append (Rpath, ':');
