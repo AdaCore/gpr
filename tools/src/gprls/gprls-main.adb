@@ -18,6 +18,7 @@
 
 with Ada.Command_Line;
 with Ada.Containers.Ordered_Sets;
+with Ada.Containers.Vectors;
 with Ada.Exceptions;
 
 with Ada.Text_IO;
@@ -33,8 +34,10 @@ with GPR2.Build.Artifacts;
 with GPR2.Build.Artifacts.Files;
 with GPR2.Build.Artifacts.Source_Files;
 with GPR2.Build.Compilation_Unit;
+with GPR2.Build.Dependencies;
 with GPR2.Build.Signature;
 with GPR2.Build.Tree_Db;
+with GPR2.Containers;
 with GPR2.Log;
 with GPR2.Message;
 with GPR2.Options;
@@ -72,6 +75,15 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
 
    Opt    : GPRls.Options.Object;
    Parser : GPRtools.Options.Command_Line_Parser;
+
+   Missing_Dependency_Files : Path_Sets.Set;
+   --  Missing dependency files to report before printing the actions
+
+   function Dependencies_Wrapper
+     (Action : in out Compile.Object'Class)
+      return GPR2.Build.Dependencies.Set;
+   --  Prefer dependency files and fall back to cached Ada source imports.
+   --  --source-parser suppresses warnings about missing Ada dependency files.
 
    procedure Print_Line (Str : String; Offset : Integer := 0);
    --  Print a line with an optional offset (for indentation)
@@ -169,23 +181,47 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
                if Inserted then
                   Traces.Trace ("* " & Action.UID.Image);
 
-                  if Action in Compile.Ada.Object'Class then
-                     declare
-                        Ada_Action : Compile.Ada.Object :=
-                          Compile.Ada.Object (Action);
-                        Imported   : Compile.Ada.Object;
-                     begin
-                        for Unit_Name of Ada_Action.Withed_Units loop
-                           Traces.Trace ("  - with " & String (Unit_Name));
+                  declare
+                     Comp_Action : Compile.Object'Class :=
+                       Compile.Object'Class (Action);
+                     Processed_Units : GPR2.Containers.Name_Set;
+                     Position : GPR2.Containers.Name_Type_Set.Cursor;
+                     Added    : Boolean;
+                  begin
+                     for Dep of Dependencies_Wrapper (Comp_Action) loop
+                        if Dep.Units.Is_Empty then
+                           declare
+                              Imported : constant Compile.Object'Class :=
+                                File_To_Compile_Action (Dep.Filename);
+                           begin
+                              if Imported.Is_Defined then
+                                 Include (To_Process, Imported.UID);
+                              end if;
+                           end;
 
-                           Imported :=
-                             Unit_Name_To_Ada_Compile_Action (Unit_Name);
-                           if Imported.Is_Defined then
-                              Include (To_Process, Imported.UID);
-                           end if;
-                        end loop;
-                     end;
-                  end if;
+                        else
+                           for Unit of Dep.Units loop
+                              Processed_Units.Insert
+                                (Unit.Name, Position, Added);
+
+                              if Added then
+                                 declare
+                                    Imported : constant Compile.Ada.Object :=
+                                      Unit_Name_To_Ada_Compile_Action
+                                        (Unit.Name);
+                                 begin
+                                    Traces.Trace
+                                      ("  - with " & String (Unit.Name));
+
+                                    if Imported.Is_Defined then
+                                       Include (To_Process, Imported.UID);
+                                    end if;
+                                 end;
+                              end if;
+                           end loop;
+                        end if;
+                     end loop;
+                  end;
                end if;
             end if;
          end;
@@ -193,6 +229,85 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
 
       return Closure;
    end Compute_Closure;
+
+   --------------------------
+   -- Dependencies_Wrapper --
+   --------------------------
+
+   function Dependencies_Wrapper
+     (Action : in out Compile.Object'Class)
+      return GPR2.Build.Dependencies.Set
+   is
+      Dep_File : constant GPR2.Build.Artifacts.Files.Object :=
+        Action.Dependency_File;
+      Is_Ada : constant Boolean := Action in Compile.Ada.Object'Class;
+      Deps   : GPR2.Build.Dependencies.Set;
+   begin
+      if Dep_File.Is_Defined and then Dep_File.Path.Exists then
+         Deps := Action.Dependencies;
+
+         if not Deps.Is_Empty then
+            return Deps;
+         end if;
+
+      elsif not Opt.Source_Parser or else not Is_Ada then
+         Missing_Dependency_Files.Include
+           (if Dep_File.Is_Defined then Dep_File.Path
+            else Action.Input.Path_Name);
+      end if;
+
+      if not Is_Ada then
+         --  We do not parse sources of other languages than Ada, so we
+         --  fully rely on the dependency file, which is missing in that case.
+         return Deps;
+      end if;
+
+      --  Fallback to Ada source parser
+
+      declare
+         Ada_Action : Compile.Ada.Object renames Compile.Ada.Object (Action);
+         Unit_Names : constant GPR2.Containers.Name_Set :=
+           Ada_Action.Unit.Known_Dependencies;
+      begin
+         return Result : GPR2.Build.Dependencies.Set do
+            for Unit_Name of Unit_Names loop
+               declare
+                  CU : constant GPR2.Build.Compilation_Unit.Object :=
+                    Unit_Name_To_Unit (Unit_Name);
+               begin
+                  if CU.Is_Defined then
+                     for Part in GPR2.Build.Dependencies.Part_Kind loop
+                        if CU.Has_Part (Part) then
+                           GPR2.Build.Dependencies.Include
+                             (Result,
+                              Filename_Type (CU.Get (Part).Source.Value),
+                              (Name_Length => Unit_Name'Length,
+                               Name        => Unit_Name,
+                               Part        => Part));
+
+                           --  Except for generics or specific cases,
+                           --  dependencies can be stopped at spec.
+                           --  This information is usually contained in the
+                           --  ALI, but this code relies only on source
+                           --  parsing.
+                           --  Closure requires all the files to be included.
+
+                           exit when not Opt.Closure_Mode;
+                        end if;
+                     end loop;
+
+                     if Opt.Closure_Mode then
+                        for Sep of CU.Separates loop
+                           GPR2.Build.Dependencies.Include
+                             (Result, Filename_Type (Sep.Source.Value));
+                        end loop;
+                     end if;
+                  end if;
+               end;
+            end loop;
+         end return;
+      end;
+   end Dependencies_Wrapper;
 
    ----------------------------
    -- File_To_Compile_Action --
@@ -478,6 +593,17 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
 
    Scope               : Search_Scope;
    Actions_Of_Interest : GPR2.Build.Tree_Db.Action_Sets.Set;
+
+   type Action_Data is record
+      Id               : Actions.Action_Id_Holder.Holder;
+      Runtime_Deps     : GPR2.Path_Name.Set.Object;
+      Non_Runtime_Deps : GPR2.Path_Name.Set.Object;
+   end record;
+
+   package Action_Vectors is new Ada.Containers.Vectors
+     (Positive, Action_Data);
+
+   Actions_To_Print : Action_Vectors.Vector;
 begin
    GNATCOLL.Traces.Parse_Config_File;
    GPRtools.Util.Set_Program_Name ("gprls");
@@ -586,20 +712,17 @@ begin
       then
          declare
             Act : Compile.Object'Class := Compile.Object'Class (Action);
-            --  The action must be modifiable, so that its signature can be
-            --  updated.
+            --  The dependency parser may update the action.
 
             Runtime_Deps     : GPR2.Path_Name.Set.Object;
             Non_Runtime_Deps : GPR2.Path_Name.Set.Object;
             Source_Path      : GPR2.Path_Name.Object;
 
          begin
-            Act.Load_Signature (Check_Checksums => False);
-
             --  Fetch the dependencies of the compilation action if needed
             if Opt.With_Predefined_Units or else Opt.Dependency_Mode then
                if Act in Actions.Process.Compile.Object'Class then
-                  for Dep of Act.Dependencies loop
+                  for Dep of Dependencies_Wrapper (Act) loop
                      for View of Opt.Tree.Ordered_Views loop
                         Source_Path :=
                           View.Source_Path
@@ -619,15 +742,45 @@ begin
                end if;
             end if;
 
-            declare
-               Signature : constant GPR2.Build.Signature.Object :=
-                 Act.Signature;
-            begin
-               Print_Action
-                 (Act, Runtime_Deps, Non_Runtime_Deps, Signature);
-            end;
+            Actions_To_Print.Append
+              (Action_Data'
+                 (Id => Actions.Action_Id_Holder.To_Holder (Act.UID),
+                  Runtime_Deps     => Runtime_Deps,
+                  Non_Runtime_Deps => Non_Runtime_Deps));
          end;
       end if;
+   end loop;
+
+   if not Missing_Dependency_Files.Is_Empty then
+      declare
+         use Ada.Strings.Unbounded;
+
+         Warning : Unbounded_String := To_Unbounded_String
+           ("Listing may be incomplete because the following dependency "
+            & "files are missing:");
+      begin
+         for Path of Missing_Dependency_Files loop
+            Append (Warning, ASCII.LF & "   - " & Path.String_Value);
+         end loop;
+
+         Append (Warning, ASCII.LF);
+
+         Opt.Tree.Reporter.Report
+           (GPR2.Message.Create (GPR2.Message.Warning, To_String (Warning)));
+      end;
+   end if;
+
+   for Item of Actions_To_Print loop
+      declare
+         Action : constant Actions.Object'Class :=
+           Opt.Tree.Artifacts_Database.Action_Id_To_Reference
+             (Actions.Action_Id_Holder.Element (Item.Id));
+         Act : Compile.Object'Class := Compile.Object'Class (Action);
+      begin
+         Act.Load_Signature (Check_Checksums => False);
+         Print_Action
+           (Act, Item.Runtime_Deps, Item.Non_Runtime_Deps, Act.Signature);
+      end;
    end loop;
 
    return To_Exit_Status (E_Success);
