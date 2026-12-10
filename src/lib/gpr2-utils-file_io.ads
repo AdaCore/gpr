@@ -7,6 +7,8 @@
 with GNATCOLL.Buffer;
 with GNATCOLL.OS.FS;
 
+with GPR2.Reporter.Holders;
+
 package GPR2.Utils.File_IO is
 
    package FS renames GNATCOLL.OS.FS;
@@ -43,7 +45,9 @@ package GPR2.Utils.File_IO is
      (Prefix       : String;
       Suffix       : String;
       Dir          : String;
-      Bounded_Path : Boolean := False) return Temp_File;
+      Bounded_Path : Boolean := False;
+      Reporter     : GPR2.Reporter.Holders.Reference_Type)
+      return Temp_File;
    --  Exclusively create Prefix & "_" & random part & Suffix. Supply an
    --  absolute Dir, with or without a trailing directory separator.
    --  The caller owns the descriptor and is responsible for removing the file.
@@ -54,6 +58,7 @@ package GPR2.Utils.File_IO is
    --  system temporary directory. Replacements must be shorter and fit. Raise
    --  Temp_File_Error if no bounded name fits or file creation fails.
    --  Creation failures do not cause relocation.
+   --  Report errors through Reporter before raising Temp_File_Error.
 
    function Open_Reader
      (FD : FS.File_Descriptor) return GNATCOLL.Buffer.Reader;

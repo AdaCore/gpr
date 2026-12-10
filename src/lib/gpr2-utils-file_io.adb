@@ -8,12 +8,12 @@ with Ada.Exceptions;
 with Ada.Finalization;
 with Ada.IO_Exceptions;
 
-with GNAT.Directory_Operations;
 with GNAT.OS_Lib;
 
 with GNATCOLL.OS.FSUtil;
 with GNATCOLL.OS.Temp;
 
+with GPR2.Message;
 with GPR2.Utils.File_IO.Platform;
 with GPR2.Utils.Hash;
 
@@ -40,9 +40,14 @@ package body GPR2.Utils.File_IO is
      (Prefix       : String;
       Suffix       : String;
       Dir          : String;
-      Bounded_Path : Boolean := False) return Temp_File
+      Bounded_Path : Boolean := False;
+      Reporter     : GPR2.Reporter.Holders.Reference_Type)
+      return Temp_File
    is
-      Name : constant String := Prefix & Suffix;
+      Name  : constant String := Prefix & Suffix;
+      Error : Boolean := False;
+
+      procedure Report_Error (Text : String);
 
       function Filename (Random_Part : String) return String;
 
@@ -85,50 +90,69 @@ package body GPR2.Utils.File_IO is
             end;
          end;
 
-         raise Temp_File_Error with
-           "temporary path exceeds the runtime limit in " & Dir
-           & " and the system temporary directory";
+         Report_Error
+           ("temporary path exceeds the runtime limit in " & Dir
+            & " and the system temporary directory");
+         return "";
       end Filename;
+
+      procedure Report_Error (Text : String) is
+      begin
+         Error := True;
+         Reporter.Report
+           (GPR2.Message.Create (GPR2.Message.Critical_Error, Text));
+      end Report_Error;
 
    begin
       if Dir'Length = 0 then
-         raise Temp_File_Error with "temporary directory is empty";
+         Report_Error ("temporary directory is empty");
       end if;
 
       for C of Name loop
-         if C = ASCII.NUL or else C = '/'
+         if C = ASCII.NUL
+           or else C = '/'
            or else C = GNAT.OS_Lib.Directory_Separator
          then
-            raise Temp_File_Error with
-              "temporary basename contains a directory separator or NUL";
+            Report_Error
+              ("temporary basename contains a directory separator or NUL");
+            exit;
          end if;
       end loop;
 
-      for Attempt in 1 .. GNATCOLL.OS.Temp.DEFAULT_MAX_ATTEMPTS loop
-         declare
-            Random_Part : constant String :=
-              GNAT.Directory_Operations.Base_Name
-                (GNATCOLL.OS.Temp.Random_Path (Dir => Dir));
-            Path : constant String := Filename (Random_Part);
-            FD   : constant FS.File_Descriptor := Open (Path, FS.Create_Mode);
-         begin
-            --  Exclusive creation prevents overwriting an existing file if
-            --  another process happens to choose the same random name.
-            if FD /= FS.Invalid_FD then
-               return (Path_Length => Path'Length, FD => FD, Path => Path);
-            elsif Attempt = GNATCOLL.OS.Temp.DEFAULT_MAX_ATTEMPTS then
-               raise Temp_File_Error with
-                 "cannot create temporary file " & Path;
-            end if;
-         end;
-      end loop;
+      if not Error then
+         for Attempt in 1 .. GNATCOLL.OS.Temp.DEFAULT_MAX_ATTEMPTS loop
+            declare
+               Path : constant String :=
+                 Filename (GNATCOLL.OS.Temp.Random_Part);
+               FD   : FS.File_Descriptor;
+            begin
+               exit when Error;
 
-      raise Temp_File_Error with "cannot create temporary file";
+               --  Exclusive creation prevents overwriting an existing file
+               --  if another process chooses the same random name.
+               FD := Open (Path, FS.Create_Mode);
+               if FD /= FS.Invalid_FD then
+                  return (Path_Length => Path'Length, FD => FD, Path => Path);
+               elsif Attempt = GNATCOLL.OS.Temp.DEFAULT_MAX_ATTEMPTS then
+                  Report_Error
+                    ("cannot create temporary file """
+                     & Path
+                     & """: possibly insufficient permissions or pathname "
+                     & "too long");
+               end if;
+            end;
+         end loop;
+      end if;
+
+      --  We shouldn't reach this without Error being True
+      pragma Assert (Error);
+      raise Temp_File_Error;
    exception
       when E : GNATCOLL.OS.OS_Error
              | Ada.IO_Exceptions.Name_Error
              | Ada.IO_Exceptions.Use_Error =>
-         raise Temp_File_Error with Ada.Exceptions.Exception_Message (E);
+         Report_Error (Ada.Exceptions.Exception_Message (E));
+         raise Temp_File_Error;
    end Create_Temp_File;
 
    --------------

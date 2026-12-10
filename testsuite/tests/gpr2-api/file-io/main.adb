@@ -16,6 +16,10 @@ with GNATCOLL.OS;
 with GNATCOLL.OS.Temp;
 
 with GPR2;
+with GPR2.Log;
+with GPR2.Message;
+with GPR2.Reporter.Holders;
+with GPR2.Reporter.Log;
 with GPR2.Utils.File_IO;
 with GPR2.Utils.Hash;
 
@@ -25,6 +29,9 @@ procedure Main is
    package FS renames IO.FS;
    use type FS.File_Descriptor;
    use type FS.Open_Mode;
+
+   Reporter : aliased GPR2.Reporter.Holders.Holder :=
+     GPR2.Reporter.Holders.To_Holder (GPR2.Reporter.Log.Create);
 
    Max_Path : Integer
      with Import, Convention => C, External_Name => "__gnat_max_path_len";
@@ -216,7 +223,9 @@ procedure Main is
          begin
             declare
                File : constant IO.Temp_File :=
-                        IO.Create_Temp_File (Prefix, Suffix, Dir);
+                        IO.Create_Temp_File
+                          (Prefix, Suffix, Dir,
+                           Reporter => Reporter.Reference);
             begin
                FS.Close (File.FD);
                Check (Supported, "unexpected temporary-file success");
@@ -234,7 +243,8 @@ procedure Main is
          declare
             File : constant IO.Temp_File :=
                      IO.Create_Temp_File
-                       (Prefix, Suffix, Dir, Bounded_Path => True);
+                       (Prefix, Suffix, Dir, Bounded_Path => True,
+                        Reporter => Reporter.Reference);
          begin
             FS.Close (File.FD);
             Check
@@ -243,7 +253,8 @@ procedure Main is
             Check_Temp_Name (File.Path, Prefix, Suffix, Length >= Max_Path);
             declare
                Other : constant IO.Temp_File := IO.Create_Temp_File
-                 (Prefix, Suffix, Dir, Bounded_Path => True);
+                 (Prefix, Suffix, Dir, Bounded_Path => True,
+                  Reporter => Reporter.Reference);
             begin
                FS.Close (Other.FD);
                Check (File.Path /= Other.Path, "temporary names reused");
@@ -364,7 +375,7 @@ begin
    Check_IO ("short", Root, Root'Length + 48);
    declare
       File : constant IO.Temp_File := IO.Create_Temp_File
-        ("separator", ".tmp", Root & Sep);
+        ("separator", ".tmp", Root & Sep, Reporter => Reporter.Reference);
    begin
       FS.Close (File.FD);
       Check
@@ -385,7 +396,8 @@ begin
          Near_Dir : constant String := Long_Directory (32);
          Suffix : constant String := (1 .. 50 => 's');
          File : constant IO.Temp_File := IO.Create_Temp_File
-           (".", Suffix, Near_Dir, Bounded_Path => True);
+           (".", Suffix, Near_Dir, Bounded_Path => True,
+            Reporter => Reporter.Reference);
       begin
          FS.Close (File.FD);
          Check (File.Path'Length < Max_Path, "fallback path is too long");
@@ -401,9 +413,11 @@ begin
       declare
          Prefix : constant String := (1 .. Max_Path + 1 => 'h');
          File : constant IO.Temp_File := IO.Create_Temp_File
-           (Prefix, ".tmp", Dir, Bounded_Path => True);
+           (Prefix, ".tmp", Dir, Bounded_Path => True,
+            Reporter => Reporter.Reference);
          Other : constant IO.Temp_File := IO.Create_Temp_File
-           (Prefix, ".tmp", Root, Bounded_Path => True);
+           (Prefix, ".tmp", Root, Bounded_Path => True,
+            Reporter => Reporter.Reference);
       begin
          FS.Close (File.FD);
          FS.Close (Other.FD);
@@ -429,7 +443,8 @@ begin
            (GNATCOLL.OS.Temp.System_Temp_Dir,
             Prefix & "_" & Random_Sample & ".tmp");
          File : constant IO.Temp_File := IO.Create_Temp_File
-           (Prefix, ".tmp", Near_Dir, Bounded_Path => True);
+           (Prefix, ".tmp", Near_Dir, Bounded_Path => True,
+            Reporter => Reporter.Reference);
       begin
          FS.Close (File.FD);
          Check_Temp_Name
@@ -441,24 +456,50 @@ begin
          Check (IO.Remove_File (File.Path), "cannot remove hashed fallback");
       end;
 
-      --  Impossible suffixes and invalid basename components must both use
-      --  the File_IO exception, including failures before file creation.
-      for Invalid_Component in Boolean loop
-         begin
-            declare
-               File : constant IO.Temp_File := IO.Create_Temp_File
-                 ((if Invalid_Component then "invalid/name" else "."),
-                  (if Invalid_Component then ".tmp"
-                   else String'(1 .. Max_Path => 's')),
-                  Dir, Bounded_Path => True);
-               pragma Unreferenced (File);
+      --  Validation failures must report before raising the File_IO exception.
+      declare
+         type Error_Kind is
+           (Invalid_Basename, Empty_Directory, Overlong_Path);
+      begin
+         for Kind in Error_Kind loop
+            Reporter.Replace_Element (GPR2.Reporter.Log.Create);
             begin
-               raise Program_Error with "accepted an invalid temporary name";
+               declare
+                  File : constant IO.Temp_File := IO.Create_Temp_File
+                    ((if Kind = Invalid_Basename then "invalid/name" else "."),
+                     (if Kind = Overlong_Path
+                      then String'(1 .. Max_Path => 's') else ".tmp"),
+                     (if Kind = Empty_Directory then "" else Dir),
+                     Bounded_Path => True,
+                     Reporter => Reporter.Reference);
+                  pragma Unreferenced (File);
+               begin
+                  raise Program_Error with "accepted invalid temp arguments";
+               end;
+            exception
+               when IO.Temp_File_Error => null;
             end;
-         exception
-            when IO.Temp_File_Error => null;
-         end;
-      end loop;
+
+            declare
+               Log : constant GPR2.Log.Object :=
+                 GPR2.Reporter.Log.Object (Reporter.Element).Log;
+            begin
+               Check
+                 (Natural (Log.Count) = 1,
+                  "temporary-file validation error was not reported once");
+               Check
+                 (Log.Has_Critical_Error,
+                  "temporary-file validation did not report an error");
+               if Kind = Overlong_Path then
+                  for Msg of Log loop
+                     Check
+                       (GPR2.Message.Message (Msg)'Length > 200,
+                        "temporary-file diagnostic was truncated");
+                  end loop;
+               end if;
+            end;
+         end loop;
+      end;
       Put_Line ("bounded temporary files: OK");
    end;
    Check_Reader_Errors;

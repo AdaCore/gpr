@@ -1,0 +1,4 @@
+project Prj is
+   for Object_Dir use "obj";
+   for Main use ("main.adb");
+end Prj;

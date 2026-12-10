@@ -1,0 +1,2 @@
+error: cannot create temporary file "/obj/.ada_inc_path.tmp": possibly insufficient permissions or pathname too long
+[Ada Compile] main.adb (prj.gpr) failed.

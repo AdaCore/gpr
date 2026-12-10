@@ -1,0 +1,4 @@
+description: Q413-022 - reject a read-only object directory before the first build
+driver: python_script
+control:
+  - [SKIP, "'windows' in env.host.platform", "The test modifies Unix directory permissions"]
