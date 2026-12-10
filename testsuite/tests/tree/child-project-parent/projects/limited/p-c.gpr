@@ -1,0 +1,3 @@
+limited with "../p.gpr";
+abstract project P.C is
+end P.C;

@@ -1149,22 +1149,38 @@ package body GPR2.Project.View is
    ------------------
 
    function Check_Parent (Self : Object; Parent : out Object) return Boolean is
-      use Ada.Strings;
-
-      Ref  : constant View_Internal.Const_Ref := View_Internal.Get_RO (Self);
-      Name : constant Name_Type := Ref.Trees.Project.Name;
-      Dot  : constant Natural := Fixed.Index (String (Name), ".", Backward);
+      Ref    : constant View_Internal.Const_Ref := View_Internal.Get_RO (Self);
+      P_Name : constant Optional_Name_Type := Parent_Name (Self.Name);
+      V      : Object;
    begin
-      if Dot > 0 then
-         declare
-            P_Name : constant Name_Type := Name (Name'First .. Dot - 1);
-         begin
-            if Ref.Imports.Contains (P_Name) then
-               Parent := Ref.Imports (P_Name);
+      Parent := Undefined;
+
+      if P_Name = No_Name then
+         return False;
+
+      elsif Ref.Extended_Root.Is_Defined
+        and then Ref.Extended_Root.Name = P_Name
+      then
+         Parent := Ref.Extended_Root;
+         return True;
+      end if;
+
+      --  A child may also import an extension of its parent. Only follow
+      --  extension chains of direct, non-limited imports: other transitive
+      --  or inherited imports do not establish the parent relationship.
+
+      for Import of Ref.Imports loop
+         V := Import;
+
+         while V.Is_Defined loop
+            if V.Name = P_Name then
+               Parent := V;
                return True;
             end if;
-         end;
-      end if;
+
+            V := View_Internal.Get_RO (V).Extended_Root;
+         end loop;
+      end loop;
 
       return False;
    end Check_Parent;

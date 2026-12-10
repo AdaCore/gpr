@@ -1,0 +1,4 @@
+with "../proxy2.gpr";
+abstract project P.C is
+   Result := V;
+end P.C;

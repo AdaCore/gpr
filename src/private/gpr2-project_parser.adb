@@ -1238,6 +1238,8 @@ package body GPR2.Project_Parser is
          begin
             Project.Name := To_Unbounded_String
               (To_UTF8 (F_Project_Name (N).Text));
+            Project.Name_Sloc :=
+              Get_Source_Reference (Filename, F_Project_Name (N));
 
             --  Check that project name is consistent with the end declaration
 
@@ -1506,11 +1508,13 @@ package body GPR2.Project_Parser is
       --  and possibly the given package.
 
       function Get_Variable_Ref
-        (Variable   : Name_Type;
-         Source_Ref : Source_Reference.Object;
-         Project    : Optional_Name_Type := No_Name;
-         Pack       : Package_Id := Project_Level_Scope;
-         From_View  : GPR2.Project.View.Object := GPR2.Project.View.Undefined)
+        (Variable      : Name_Type;
+         Source_Ref    : Source_Reference.Object;
+         Project       : Optional_Name_Type := No_Name;
+         Pack          : Package_Id := Project_Level_Scope;
+         From_View     : GPR2.Project.View.Object :=
+                           GPR2.Project.View.Undefined;
+         Report_Errors : Boolean := True)
          return Item_Values;
       --  Returns the value for a variable reference in the given project
       --
@@ -1523,6 +1527,8 @@ package body GPR2.Project_Parser is
       --  From_View:  the reference view from where to start the search. If
       --              set to Undefined search starts from the currently
       --              processed view.
+      --  Report_Errors: when False, return No_Values without a diagnostic
+      --                 if lookup fails, allowing other scopes to be tried.
 
       function Is_Limited_Import
         (Self : Object; Project : Name_Type) return Boolean;
@@ -3059,13 +3065,16 @@ package body GPR2.Project_Parser is
       ----------------------
 
       function Get_Variable_Ref
-        (Variable   : Name_Type;
-         Source_Ref : Source_Reference.Object;
-         Project    : Optional_Name_Type := No_Name;
-         Pack       : Package_Id := Project_Level_Scope;
-         From_View  : GPR2.Project.View.Object := GPR2.Project.View.Undefined)
+        (Variable      : Name_Type;
+         Source_Ref    : Source_Reference.Object;
+         Project       : Optional_Name_Type := No_Name;
+         Pack          : Package_Id := Project_Level_Scope;
+         From_View     : GPR2.Project.View.Object :=
+                           GPR2.Project.View.Undefined;
+         Report_Errors : Boolean := True)
          return Item_Values
       is
+         use type GPR2.Project.View.Object;
          use type PRA.Value_Kind;
 
          procedure Error (Msg : String := "") with Inline;
@@ -3081,7 +3090,7 @@ package body GPR2.Project_Parser is
 
          function Try_Visible_In
            (View : GPR2.Project.View.Object) return Item_Values;
-         --  Try to find variable either in extended view or in parent one
+         --  Try the named parent first, then the extended view
 
          -----------
          -- Error --
@@ -3089,6 +3098,10 @@ package body GPR2.Project_Parser is
 
          procedure Error (Msg : String := "") is
          begin
+            if not Report_Errors then
+               return;
+            end if;
+
             Tree.Log_Messages.Append
               (Message.Create
                  (Message.Critical_Error,
@@ -3133,25 +3146,32 @@ package body GPR2.Project_Parser is
          function Try_Visible_In
            (View : GPR2.Project.View.Object) return Item_Values
          is
-            Result : Item_Values;
             Parent : GPR2.Project.View.Object;
+            Result : Item_Values;
          begin
-            if View.Is_Extending then
+            --  Try candidates without diagnosing a missing variable. Report
+            --  failure only when neither scope provides the variable.
+
+            if View.Check_Parent (Parent) then
                Result := Get_Variable_Ref
-                 (Variable   => Variable,
-                  From_View  => View.Extended_Root,
-                  Source_Ref => Source_Ref);
+                 (Variable      => Variable,
+                  From_View     => Parent,
+                  Source_Ref    => Source_Ref,
+                  Report_Errors => False);
 
                if Result /= No_Values then
                   return Result;
                end if;
             end if;
 
-            if View.Check_Parent (Parent) then
+            if View.Is_Extending
+              and then View.Extended_Root /= Parent
+            then
                Result := Get_Variable_Ref
-                 (Variable   => Variable,
-                  From_View  => Parent,
-                  Source_Ref => Source_Ref);
+                 (Variable      => Variable,
+                  From_View     => View.Extended_Root,
+                  Source_Ref    => Source_Ref,
+                  Report_Errors => False);
 
                if Result /= No_Values then
                   return Result;
@@ -3175,21 +3195,23 @@ package body GPR2.Project_Parser is
             begin
                if Var_View.Is_Defined then
                   return Get_Variable_Ref
-                           (Variable   => Variable,
-                            Pack       => Pack,
-                            From_View  => Var_View,
-                            Source_Ref => Source_Ref);
+                           (Variable      => Variable,
+                            Pack          => Pack,
+                            From_View     => Var_View,
+                            Source_Ref    => Source_Ref,
+                            Report_Errors => Report_Errors);
 
                elsif To_Lower (Project) = "project" then
                   --  If no project called project is defined then assume
                   --  project is the current project.
 
                   return Get_Variable_Ref
-                           (Variable   => Variable,
-                            Pack       => Pack,
-                            From_View  => From_View,
-                            Source_Ref => Source_Ref);
-               else
+                           (Variable      => Variable,
+                            Pack          => Pack,
+                            From_View     => From_View,
+                            Source_Ref    => Source_Ref,
+                            Report_Errors => Report_Errors);
+               elsif Report_Errors then
                   Tree.Log_Messages.Append
                     (Message.Create
                        (Missing_Project_Error_Level,

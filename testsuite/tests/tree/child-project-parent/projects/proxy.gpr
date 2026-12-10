@@ -1,0 +1,2 @@
+abstract project Proxy extends "p.gpr" is
+end Proxy;

@@ -956,8 +956,9 @@ package GPR2.Project.View is
 
    function Check_Parent (Self : Object; Parent : out Object) return Boolean
      with Pre => Self.Is_Defined;
-   --  Returns True and set Parent if Self has parent view, otherwise returns
-   --  False.
+   --  Resolve the parent of a child project through its direct extension or
+   --  non-limited imports and their extension chains. The project graph must
+   --  be fully loaded. Returns False and sets Parent to Undefined if absent.
 
    procedure Check_Mains
      (Self     : Object;

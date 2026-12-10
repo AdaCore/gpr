@@ -9,5 +9,5 @@ $ ./titi
 Import.Execute
 
 $ gprbuild -q -P prj-toto.gpr
-driver.adb:1:06: error: file "import.ads" not found
-[Ada Compile] driver.adb (prj-toto.gpr) failed.
+prj-toto.gpr:1:09: error: project "Prj.Toto" does not import or extend project "Prj"
+gprbuild: "prj-toto.gpr" processing failed

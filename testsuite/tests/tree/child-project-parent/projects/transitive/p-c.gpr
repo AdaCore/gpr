@@ -1,0 +1,3 @@
+with "../wrapper.gpr";
+abstract project P.C is
+end P.C;

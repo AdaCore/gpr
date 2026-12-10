@@ -1,0 +1,4 @@
+with "../p.gpr";
+with "../orphan/p-c.gpr";
+abstract project App is
+end App;

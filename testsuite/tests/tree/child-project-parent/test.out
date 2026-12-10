@@ -1,0 +1,93 @@
+== configured/p-c.gpr ==
+p-c.gpr:1:09: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== orphan/p-c.gpr ==
+p-c.gpr:1:18: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== present/p-c.gpr ==
+p-c.gpr:1:18: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== external/p-c.gpr ==
+p-c.gpr:1:17: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== direct/p-c.gpr ==
+loaded: TRUE
+parent: P
+result: parent
+== extends/p-c.gpr ==
+loaded: TRUE
+parent: P
+result: parent
+== imported-extension/p-c.gpr ==
+loaded: TRUE
+parent: P
+result: parent
+== extension-chain/p-c.gpr ==
+loaded: TRUE
+parent: P
+result: parent
+== transitive/p-c.gpr ==
+p-c.gpr:2:18: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== limited/p-c.gpr ==
+p-c.gpr:2:18: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== ancestor/p-c-d.gpr ==
+p-c-d.gpr:2:18: error: project "P.C.D" does not import or extend project "P.C"
+loaded: FALSE
+== extends-proxy/p-c.gpr ==
+p-c.gpr:1:18: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== inherited-import/p-c.gpr ==
+p-c.gpr:1:18: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== extended-orphan/app.gpr ==
+p-c.gpr:1:18: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== consumer/app.gpr ==
+p-c.gpr:1:18: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== cycle/proxy.gpr ==
+loaded: TRUE
+parent: none
+== parent-priority/p-c.gpr ==
+loaded: TRUE
+parent: P
+result: parent
+== parent-only/p-c.gpr ==
+loaded: TRUE
+parent: P
+result: parent
+== extension-only/p-c.gpr ==
+loaded: TRUE
+parent: P
+result: other
+== nested-parent-fallback/p-c.gpr ==
+loaded: TRUE
+parent: P
+result: other
+== qualified-parent-missing/p-c.gpr ==
+p-c.gpr:3:14: error: undefined variable "V"
+loaded: FALSE
+== missing-variable/p-c.gpr ==
+p-c.gpr:3:14: error: undefined variable "V"
+loaded: FALSE
+== extension-only/flat.gpr ==
+loaded: TRUE
+parent: none
+result: other
+== multi/p-c-d.gpr ==
+loaded: TRUE
+parent: P.C
+result: parent
+== aggregate-invalid/agg.gpr ==
+p-c.gpr:1:18: error: project "P.C" does not import or extend project "P"
+loaded: FALSE
+== aggregate-valid/agg.gpr ==
+agg.gpr: warning: no language for the projects tree: configuration skipped
+loaded: TRUE
+parent: none
+== flat.gpr ==
+loaded: TRUE
+parent: none
+result: flat

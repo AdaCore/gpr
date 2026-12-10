@@ -1,0 +1,4 @@
+description: Validate and resolve child project parents through imports and extensions
+driver: build_and_run
+project_file: test
+main: main

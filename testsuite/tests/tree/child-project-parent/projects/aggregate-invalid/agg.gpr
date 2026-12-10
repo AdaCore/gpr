@@ -1,0 +1,3 @@
+aggregate project Agg is
+   for Project_Files use ("../orphan/p-c.gpr");
+end Agg;
