@@ -67,6 +67,8 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    package Path_Sets is new Ada.Containers.Ordered_Sets
      (Element_Type => GPR2.Path_Name.Object);
 
+   package Compile renames GPR2.Build.Actions.Process.Compile;
+
    Opt    : GPRls.Options.Object;
    Parser : GPRtools.Options.Command_Line_Parser;
 
@@ -117,77 +119,172 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    --  given project tree.
    --  If not found, returns an undefined action.
 
-   function Source_To_Ada_Compile_Action
-     (Source_Name : Filename_Type)
-      return Actions.Process.Compile.Ada.Object;
-   --  Return the Ada compile action corresponding to the source file name in
-   --  the given project tree.
-   --  If not found, returns an undefined action.
+   function File_To_Compile_Action
+     (File : Filename_Type) return Compile.Object'Class;
+   --  Return the compile action that takes as input or output the provided
+   --  file, without extension. If not found, return an undefined
+   --  action.
 
    function Compute_Closure
-     (Source_Name : Filename_Type)
+     (Comp_Action : Compile.Object'Class)
       return GPR2.Build.Tree_Db.Action_Sets.Set;
-   --  Compute all the actions required to compile the given source file in
-   --  the given project tree.
+   --  Compute all the actions required to compile the given action in the tree
 
    ---------------------
    -- Compute_Closure --
    ---------------------
 
    function Compute_Closure
-     (Source_Name : Filename_Type)
+     (Comp_Action : Compile.Object'Class)
       return GPR2.Build.Tree_Db.Action_Sets.Set
    is
       use GPR2.Build.Tree_Db.Action_Sets;
 
       Closure     : GPR2.Build.Tree_Db.Action_Sets.Set;
       To_Process  : GPR2.Build.Tree_Db.Action_Sets.Set;
-      Inserted    : Boolean := False;
+      Inserted    : Boolean;
       Unused_Curs : GPR2.Build.Tree_Db.Action_Sets.Cursor;
-      Comp_Action : Actions.Process.Compile.Ada.Object :=
-        Source_To_Ada_Compile_Action (Source_Name);
    begin
-      Traces.Trace ("Computing Closure for " & String (Source_Name) & ":");
       if Comp_Action.Is_Defined then
+         Traces.Trace ("Computing Closure for " & Comp_Action.UID.Image);
          Include (To_Process, Comp_Action.UID);
       end if;
 
       while not To_Process.Is_Empty loop
          declare
-            Action_UID : constant GPR2.Build.Actions.Action_Id'Class :=
+            Action_UID : constant Actions.Action_Id'Class :=
               To_Process.First_Element;
-            Action     : constant GPR2.Build.Actions.Object'Class :=
+            Action     : constant Actions.Object'Class :=
               Opt.Tree.Artifacts_Database.Action_Id_To_Reference (Action_UID);
          begin
-            if Action in Actions.Process.Compile.Ada.Object'Class then
-               Comp_Action := Actions.Process.Compile.Ada.Object (Action);
+            To_Process.Delete_First;
+
+            if Action in Compile.Object'Class then
+               Insert (Closure, Action.UID, Unused_Curs, Inserted);
+
+               --  Do not process twice the action if it was already in
+               --  the closure
+
+               if Inserted then
+                  Traces.Trace ("* " & Action.UID.Image);
+
+                  if Action in Compile.Ada.Object'Class then
+                     declare
+                        Ada_Action : Compile.Ada.Object :=
+                          Compile.Ada.Object (Action);
+                        Imported   : Compile.Ada.Object;
+                     begin
+                        for Unit_Name of Ada_Action.Withed_Units loop
+                           Traces.Trace ("  - with " & String (Unit_Name));
+
+                           Imported :=
+                             Unit_Name_To_Ada_Compile_Action (Unit_Name);
+                           if Imported.Is_Defined then
+                              Include (To_Process, Imported.UID);
+                           end if;
+                        end loop;
+                     end;
+                  end if;
+               end if;
             end if;
          end;
-
-         To_Process.Delete_First;
-
-         if Comp_Action.Is_Defined then
-            Insert (Closure, Comp_Action.UID, Unused_Curs, Inserted);
-            Traces.Trace ("* " & Comp_Action.UID.Image);
-
-            --  Do not process twice the action if it was already in
-            --  the closure
-
-            if Inserted then
-               for Withed_Unit of Comp_Action.Withed_Units loop
-                  Traces.Trace ("  - with " & String (Withed_Unit));
-                  Comp_Action :=
-                    Unit_Name_To_Ada_Compile_Action (Withed_Unit);
-                  if Comp_Action.Is_Defined then
-                     Include (To_Process, Comp_Action.UID);
-                  end if;
-               end loop;
-            end if;
-         end if;
       end loop;
 
       return Closure;
    end Compute_Closure;
+
+   ----------------------------
+   -- File_To_Compile_Action --
+   ----------------------------
+
+   function File_To_Compile_Action
+     (File : Filename_Type) return Compile.Object'Class
+   is
+      File_Path      : constant GPR2.Path_Name.Object :=
+        GPR2.Path_Name.Create_File (File);
+      File_Is_Simple : constant Boolean := GPR2.Is_Simple_Name (File);
+   begin
+      Traces.Trace
+        ("Searching the compile action for file " & String (File));
+
+      for Action of Opt.Tree.Artifacts_Database.All_Actions loop
+         if Action in Compile.Object'Class then
+            declare
+               Act : Compile.Object'Class renames
+                 Compile.Object'Class (Action);
+            begin
+               for Input of Opt.Tree.Artifacts_Database.Inputs (Act.UID) loop
+                  if Input in GPR2.Build.Artifacts.Source_Files.Object'Class
+                  then
+                     declare
+                        Source : GPR2.Build.Artifacts.Source_Files.Object'Class
+                          renames
+                            GPR2.Build.Artifacts.Source_Files.Object'Class
+                              (Input);
+                     begin
+                        if Source.Path = File_Path
+                          or else (File_Is_Simple
+                            and then
+                              Source.Path.Simple_Name = File_Path.Simple_Name)
+                        then
+                           Traces.Trace
+                             ("Found compile action: " & Act.UID.Image);
+                           return Act;
+                        end if;
+                     end;
+                  end if;
+               end loop;
+
+               for Output of Opt.Tree.Artifacts_Database.Outputs (Act.UID)
+               loop
+                  if Output in GPR2.Build.Artifacts.Files.Object'Class then
+                     declare
+                        Output_File : GPR2.Build.Artifacts.Files.Object'Class
+                          renames GPR2.Build.Artifacts.Files.Object'Class
+                            (Output);
+                        Found : Boolean := False;
+                     begin
+                        if Output_File.Path = File_Path then
+                           Found := True;
+                        elsif File_Is_Simple then
+                           if Output_File.Path.Simple_Name =
+                                File_Path.Simple_Name
+                           then
+                              Found := True;
+                           elsif File_Path.Extension = ""
+                             and then
+                               Output_File.Path.Base_Name =
+                                 File_Path.Base_Name
+                           then
+
+                              --  Basename can be specified in command line. We
+                              --  only check the outputs, because objects
+                              --  follow the same name as the main part of the
+                              --  compilation. Checking sources for that could
+                              --  produce strange behavior with naming
+                              --  exception: for instance if a.ads and b.adb
+                              --  are for the unit B, and b.ads and a.adb
+                              --  are for the unit A.
+                              Found := True;
+                           end if;
+                        end if;
+
+                        if Found then
+                           Traces.Trace
+                             ("Found compile action: " & Act.UID.Image);
+                           return Act;
+                        end if;
+                     end;
+                  end if;
+               end loop;
+            end;
+         end if;
+      end loop;
+
+      Traces.Trace
+        ("Did not find any compile action related to " & String (File));
+      return Compile.Undefined;
+   end File_To_Compile_Action;
 
    ------------------
    -- Print_Action --
@@ -318,54 +415,6 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
       Ada.Text_IO.Put_Line (Spaces & Str);
    end Print_Line;
 
-   ----------------------------------
-   -- Source_To_Ada_Compile_Action --
-   ----------------------------------
-
-   function Source_To_Ada_Compile_Action
-     (Source_Name : Filename_Type)
-      return Actions.Process.Compile.Ada.Object
-   is
-      use Actions.Process.Compile.Ada;
-      Source_Path : constant GPR2.Path_Name.Object :=
-        GPR2.Path_Name.Create_File (Source_Name);
-   begin
-      Traces.Trace
-        ("Searching the Ada compile action for source "
-         & String (Source_Name));
-
-      for Action of Opt.Tree.Artifacts_Database.All_Actions loop
-         if Action in Actions.Process.Compile.Ada.Object'Class then
-            declare
-               Act : constant Actions.Process.Compile.Ada.Object :=
-                 Actions.Process.Compile.Ada.Object (Action);
-            begin
-               for Input of Opt.Tree.Artifacts_Database.Inputs (Act.UID) loop
-                  if Input in GPR2.Build.Artifacts.Source_Files.Object'Class
-                    and then
-                      (GPR2.Build.Artifacts.Source_Files.Object'Class (Input)
-                         .Path
-                         .Simple_Name
-                       = Source_Path.Simple_Name
-                       or else
-                         GPR2.Build.Artifacts.Source_Files.Object'Class (Input)
-                           .Path
-                         = Source_Path)
-                  then
-                     Traces.Trace ("Found compile action: " & Act.UID.Image);
-                     return Act;
-                  end if;
-               end loop;
-            end;
-         end if;
-      end loop;
-
-      Traces.Trace
-        ("Did not find any Ada compile action related to "
-         & String (Source_Name));
-      return Actions.Process.Compile.Ada.Undefined;
-   end Source_To_Ada_Compile_Action;
-
    -------------------------------------
    -- Unit_Name_To_Ada_Compile_Action --
    -------------------------------------
@@ -467,31 +516,25 @@ begin
    end if;
 
    if not Opt.Files.Is_Empty then
-
-      --  Ensure that all specified files can be found in the tree and
-      --  determine the set of actions to consider.
-
       for File of Opt.Files loop
-         if Opt.Closure_Mode then
-            GPR2.Build.Tree_Db.Action_Sets.Union
-              (Actions_Of_Interest,
-               Compute_Closure (Filename_Type (File)));
-         else
-            declare
-               Act : constant Actions.Process.Compile.Ada.Object :=
-                 Source_To_Ada_Compile_Action (Filename_Type (File));
-            begin
-               if not Act.Is_Defined then
-                  Opt.Tree.Reporter.Report
-                    (GPR2.Message.Create
-                       (GPR2.Message.Warning,
-                        "Can not find Ada compile action for source file "
-                        & File));
-               else
-                  Actions_Of_Interest.Include (Act.UID);
+         declare
+            Act : constant Compile.Object'Class :=
+                    File_To_Compile_Action (Filename_Type (File));
+         begin
+            if not Act.Is_Defined then
+               Opt.Tree.Reporter.Report
+                 (GPR2.Message.Create
+                    (GPR2.Message.Warning,
+                     "Cannot find source for '" & File & "'"));
+            else
+               Actions_Of_Interest.Include (Act.UID);
+
+               if Opt.Closure_Mode then
+                  GPR2.Build.Tree_Db.Action_Sets.Union
+                    (Actions_Of_Interest, Compute_Closure (Act));
                end if;
-            end;
-         end if;
+            end if;
+         end;
       end loop;
    end if;
 
@@ -500,11 +543,10 @@ begin
           and then Actions_Of_Interest.Contains (Action.UID))
         or else (Opt.Files.Is_Empty
                  and then Action
-                          in Actions.Process.Compile.Ada.Object'Class)
+                          in Compile.Object'Class)
       then
          declare
-            Act : Actions.Process.Compile.Ada.Object'Class :=
-              Actions.Process.Compile.Ada.Object'Class (Action);
+            Act : Compile.Object'Class := Compile.Object'Class (Action);
             --  The action must be modifiable, so that its signature can be
             --  updated.
 
