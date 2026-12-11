@@ -36,6 +36,7 @@ with GPR2.Build.Artifacts.Source_Files;
 with GPR2.Build.Compilation_Unit;
 with GPR2.Build.Dependencies;
 with GPR2.Build.Signature;
+with GPR2.Build.Source;
 with GPR2.Build.Tree_Db;
 with GPR2.Containers;
 with GPR2.Log;
@@ -73,6 +74,18 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    package Path_Sets is new Ada.Containers.Ordered_Sets
      (Element_Type => GPR2.Path_Name.Object);
 
+   type Indexed_Path is record
+      Path  : GPR2.Path_Name.Object;
+      Index : Unit_Index;
+   end record;
+
+   function "<" (Left, Right : Indexed_Path) return Boolean is
+     (Left.Path < Right.Path
+      or else (Left.Path = Right.Path and then Left.Index < Right.Index));
+
+   package Indexed_Path_Sets is new Ada.Containers.Ordered_Sets
+     (Indexed_Path);
+
    package Compile renames GPR2.Build.Actions.Process.Compile;
 
    Opt    : GPRls.Options.Object;
@@ -94,9 +107,10 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
      (Artifact        : GPR2.Build.Artifacts.Files.Object'Class;
       Signature       : GPR2.Build.Signature.Object;
       With_Status     : Boolean;
-      Displayed_Paths : in out Path_Sets.Set;
+      Displayed_Paths : in out Indexed_Path_Sets.Set;
       Offset          : Integer := 0;
-      Simple_Name     : Boolean := False);
+      Simple_Name     : Boolean := False;
+      Index           : Unit_Index := No_Index);
    --  Print the artifact.
    --  @param Artifact The artifact to print.
    --  @param Signature The signature to use to check the artifact status if
@@ -110,15 +124,12 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    --    instead of the full path.
 
    procedure Print_Action
-     (Action           : Actions.Process.Compile.Object'Class;
-      Runtime_Deps     : GPR2.Path_Name.Set.Object;
-      Non_Runtime_Deps : GPR2.Path_Name.Set.Object;
-      Signature        : GPR2.Build.Signature.Object);
+     (Action        : Compile.Object'Class;
+      Dep_Unit_Locs : Compilation_Unit.Unit_Location_Vector;
+      Signature     : GPR2.Build.Signature.Object);
    --  Print the action according to the options in Opt.
    --  @param Action The action to print.
-   --  @param Runtime_Deps The set of runtime dependencies of the action.
-   --  @param Non_Runtime_Deps The set of non-runtime dependencies of the
-   --     action.
+   --  @param Dep_Unit_Locs The source locations of the selected dependencies.
    --  @param Signature The signature to use to check the action status if
    --     the status needs to be printed.
 
@@ -486,14 +497,62 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    ------------------
 
    procedure Print_Action
-     (Action           : Actions.Process.Compile.Object'Class;
-      Runtime_Deps     : GPR2.Path_Name.Set.Object;
-      Non_Runtime_Deps : GPR2.Path_Name.Set.Object;
-      Signature        : GPR2.Build.Signature.Object)
+     (Action        : Compile.Object'Class;
+      Dep_Unit_Locs : Compilation_Unit.Unit_Location_Vector;
+      Signature     : GPR2.Build.Signature.Object)
    is
       Offset          : Integer := 0;
-      Displayed_Paths : Path_Sets.Set;
-      --  Used to prevent duplicated paths output
+      Displayed_Paths : Indexed_Path_Sets.Set;
+
+      Unit : constant Compilation_Unit.Object :=
+        (if Action in Compile.Ada.Object'Class
+         then Compile.Ada.Object (Action).Unit
+         else Compilation_Unit.Undefined);
+
+      procedure Print_Source (File : Artifacts.Source_Files.Object);
+
+      procedure Print_Source (File : Artifacts.Source_Files.Object) is
+         Matched : Boolean := False;
+
+         procedure Print_Part
+           (Kind     : Unit_Kind;
+            View     : Project.View.Object;
+            Path     : GPR2.Path_Name.Object;
+            Index    : Unit_Index;
+            Sep_Name : Optional_Name_Type);
+
+         procedure Print_Part
+           (Kind     : Unit_Kind;
+            View     : Project.View.Object;
+            Path     : GPR2.Path_Name.Object;
+            Index    : Unit_Index;
+            Sep_Name : Optional_Name_Type)
+         is
+            pragma Unreferenced (Kind, View, Sep_Name);
+         begin
+            if Path = File.Path then
+               Matched := True;
+               if Index = No_Index or else not Opt.Dependency_Mode
+                 or else not (for some Dep_Loc of Dep_Unit_Locs =>
+                                Dep_Loc.Source = Path
+                                and then Dep_Loc.Index = Index)
+               then
+                  Print_File_Artifact
+                    (File, Signature, Opt.Print_Status, Displayed_Paths,
+                     Offset, Index => Index);
+               end if;
+            end if;
+         end Print_Part;
+      begin
+         if Unit.Is_Defined then
+            Unit.For_All_Part (Print_Part'Access);
+         end if;
+         if not Matched then
+            Print_File_Artifact
+              (File, Signature, Opt.Print_Status, Displayed_Paths, Offset);
+         end if;
+      end Print_Source;
+
    begin
       if Opt.Print_Object_Files then
          Print_File_Artifact
@@ -520,42 +579,18 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
 
       if Opt.Print_Sources then
          for Artifact of Opt.Tree.Artifacts_Database.Inputs (Action.UID) loop
-            if Artifact in GPR2.Build.Artifacts.Source_Files.Object'Class then
-               Print_File_Artifact
-                 (GPR2.Build.Artifacts.Source_Files.Object (Artifact),
-                  Signature,
-                  Opt.Print_Status,
-                  Displayed_Paths,
-                  Offset);
+            if Artifact in Artifacts.Source_Files.Object'Class then
+               Print_Source (Artifacts.Source_Files.Object (Artifact));
             end if;
          end loop;
-      end if;
 
-      if Opt.Dependency_Mode and then Opt.Print_Sources then
-         if not Non_Runtime_Deps.Is_Empty then
-            for Dep of Non_Runtime_Deps loop
-               Print_File_Artifact
-                 (GPR2.Build.Artifacts.Source_Files.Create (Dep),
-                  Signature,
-                  Opt.Print_Status,
-                  Displayed_Paths,
-                  Offset);
-            end loop;
-         end if;
-      end if;
-
-      if Opt.With_Predefined_Units and then Opt.Print_Sources then
-         if not Runtime_Deps.Is_Empty then
-            for Dep of Runtime_Deps loop
-               Print_File_Artifact
-                 (GPR2.Build.Artifacts.Source_Files.Create (Dep),
-                  Signature,
-                  Opt.Print_Status,
-                  Displayed_Paths,
-                  Offset,
-                  Opt.Hide_Runtime_Directory);
-            end loop;
-         end if;
+         for Dep_Loc of Dep_Unit_Locs loop
+            Print_File_Artifact
+              (Artifacts.Source_Files.Create (Dep_Loc.Source), Signature,
+               Opt.Print_Status, Displayed_Paths, Offset,
+               Dep_Loc.View.Is_Runtime and then Opt.Hide_Runtime_Directory,
+               Dep_Loc.Index);
+         end loop;
       end if;
    end Print_Action;
 
@@ -567,17 +602,18 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
      (Artifact        : GPR2.Build.Artifacts.Files.Object'Class;
       Signature       : GPR2.Build.Signature.Object;
       With_Status     : Boolean;
-      Displayed_Paths : in out Path_Sets.Set;
+      Displayed_Paths : in out Indexed_Path_Sets.Set;
       Offset          : Integer := 0;
-      Simple_Name     : Boolean := False)
+      Simple_Name     : Boolean := False;
+      Index           : Unit_Index := No_Index)
    is
       use Ada.Strings.Unbounded;
       Status       : Unbounded_String;
       Artifact_Img : Unbounded_String;
-      Position     : Path_Sets.Cursor;
+      Position     : Indexed_Path_Sets.Cursor;
       Inserted     : Boolean;
    begin
-      Displayed_Paths.Insert (Artifact.Path, Position, Inserted);
+      Displayed_Paths.Insert ((Artifact.Path, Index), Position, Inserted);
       if Inserted then
          if With_Status then
             if not Artifact.Path.Exists then
@@ -594,6 +630,10 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
               To_Unbounded_String (String (Artifact.Path.Simple_Name));
          else
             Artifact_Img := To_Unbounded_String (Artifact.Path.String_Value);
+         end if;
+
+         if Index /= No_Index then
+            Append (Artifact_Img, " at index" & Index'Image);
          end if;
 
          Print_Line (To_String (Status) & To_String (Artifact_Img), Offset);
@@ -674,9 +714,8 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    Actions_Of_Interest : GPR2.Build.Tree_Db.Action_Sets.Set;
 
    type Action_Data is record
-      Id               : Actions.Action_Id_Holder.Holder;
-      Runtime_Deps     : GPR2.Path_Name.Set.Object;
-      Non_Runtime_Deps : GPR2.Path_Name.Set.Object;
+      Id            : Actions.Action_Id_Holder.Holder;
+      Dep_Unit_Locs : Compilation_Unit.Unit_Location_Vector;
    end record;
 
    package Action_Vectors is new Ada.Containers.Vectors
@@ -800,39 +839,64 @@ begin
             Act : Compile.Object'Class := Compile.Object'Class (Action);
             --  The dependency parser may update the action.
 
-            Runtime_Deps     : GPR2.Path_Name.Set.Object;
-            Non_Runtime_Deps : GPR2.Path_Name.Set.Object;
-            Source_Path      : GPR2.Path_Name.Object;
-
+            Item : Action_Data :=
+              (Id => Actions.Action_Id_Holder.To_Holder (Act.UID),
+               Dep_Unit_Locs => <>);
          begin
-            --  Fetch the dependencies of the compilation action if needed
             if Opt.With_Predefined_Units or else Opt.Dependency_Mode then
-               if Act in Actions.Process.Compile.Object'Class then
-                  for Dep of Dependencies_Wrapper (Act) loop
+               for Dep of Dependencies_Wrapper (Act) loop
+                  if Dep.Units.Is_Empty then
                      for View of Opt.Tree.Ordered_Views loop
-                        Source_Path :=
-                          View.Source_Path
-                            (Name            =>
-                               GPR2.Path_Name.Simple_Name (Dep.Filename),
-                             Allow_Spec_File => True,
-                             Allow_Unit_Name => False);
-                        if Source_Path /= GPR2.Path_Name.Undefined then
-                           if View.Is_Runtime then
-                              Runtime_Deps.Append (Source_Path);
-                           else
-                              Non_Runtime_Deps.Append (Source_Path);
+                        declare
+                           Src : constant GPR2.Build.Source.Object :=
+                             View.Source
+                               (GPR2.Path_Name.Simple_Name (Dep.Filename));
+                        begin
+                           if Src.Is_Defined then
+                              if (if View.Is_Runtime
+                                  then Opt.With_Predefined_Units
+                                  else Opt.Dependency_Mode)
+                              then
+                                 --  Older ALIs may only provide filename
+                                 --  and not unit information. We process
+                                 --  these files as no-indexed one for
+                                 --  simplicity.
+                                 Item.Dep_Unit_Locs.Append
+                                   (Compilation_Unit.Unit_Location'
+                                      (View, Src.Path_Name, No_Index));
+                              end if;
+                              exit;
                            end if;
-                        end if;
+                        end;
                      end loop;
-                  end loop;
-               end if;
+                  else
+                     for Part of Dep.Units loop
+                        declare
+                           Unit : constant Compilation_Unit.Object :=
+                             Unit_Name_To_Unit (Part.Name);
+                        begin
+                           if Unit.Is_Defined
+                             and then Unit.Has_Part (Part.Part)
+                           then
+                              declare
+                                 Dep_Loc : constant
+                                   Compilation_Unit.Unit_Location :=
+                                     Unit.Get (Part.Part);
+                              begin
+                                 if (if Dep_Loc.View.Is_Runtime
+                                     then Opt.With_Predefined_Units
+                                     else Opt.Dependency_Mode)
+                                 then
+                                    Item.Dep_Unit_Locs.Append (Dep_Loc);
+                                 end if;
+                              end;
+                           end if;
+                        end;
+                     end loop;
+                  end if;
+               end loop;
             end if;
-
-            Actions_To_Print.Append
-              (Action_Data'
-                 (Id => Actions.Action_Id_Holder.To_Holder (Act.UID),
-                  Runtime_Deps     => Runtime_Deps,
-                  Non_Runtime_Deps => Non_Runtime_Deps));
+            Actions_To_Print.Append (Item);
          end;
       end if;
    end loop;
@@ -864,8 +928,7 @@ begin
          Act : Compile.Object'Class := Compile.Object'Class (Action);
       begin
          Act.Load_Signature (Check_Checksums => False);
-         Print_Action
-           (Act, Item.Runtime_Deps, Item.Non_Runtime_Deps, Act.Signature);
+         Print_Action (Act, Item.Dep_Unit_Locs, Act.Signature);
       end;
    end loop;
 
