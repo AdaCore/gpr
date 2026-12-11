@@ -63,6 +63,7 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    use GPR2.Build;
    use GPRtools.Program_Termination;
    use GPR2.Path_Name;
+   use GPR2.Project.View;
 
    package Path_Sets is new Ada.Containers.Ordered_Sets
      (Element_Type => GPR2.Path_Name.Object);
@@ -473,8 +474,10 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
       return GPR2.Build.Compilation_Unit.Undefined;
    end Unit_Name_To_Unit;
 
+   type Search_Scope is (Root_Project, All_Projects, Units_Of_Interest);
+
+   Scope               : Search_Scope;
    Actions_Of_Interest : GPR2.Build.Tree_Db.Action_Sets.Set;
-   Populate_Mains_Only : Boolean := False;
 begin
    GNATCOLL.Traces.Parse_Config_File;
    GPRtools.Util.Set_Program_Name ("gprls");
@@ -502,20 +505,47 @@ begin
    end if;
 
    Opt.Tree.Update_Sources;
-   if Opt.Closure_Mode and then Opt.Files.Is_Empty then
-      Populate_Mains_Only := True;
-   end if;
 
    if not GPR2.Build.Actions_Population.Populate_Actions
             (Opt.Tree,
              Opt.Build_Options,
              With_Static_Completion => True,
-             Populate_Mains_Only    => Populate_Mains_Only)
+             Populate_Mains_Only    => False,
+             With_Externally_Built  => True)
    then
       return To_Exit_Status (E_Abort);
    end if;
 
-   if not Opt.Files.Is_Empty then
+   if Opt.Files.Is_Empty then
+      --  In closure mode, if no files are explicitly specified, only mains
+      --  are considered for the actions of interest.
+
+      if Opt.Closure_Mode then
+
+         --  Closure mode without specified files nor mains does show nothing
+
+         if Opt.Tree.Root_Project.Has_Mains then
+            for Main of Opt.Tree.Root_Project.Mains loop
+               declare
+                  Act : constant Compile.Object'Class :=
+                    File_To_Compile_Action (Main.Source.Value);
+               begin
+                  if Act.Is_Defined then
+                     GPR2.Build.Tree_Db.Action_Sets.Union
+                       (Actions_Of_Interest, Compute_Closure (Act));
+                  else
+                     Opt.Tree.Reporter.Report
+                       (GPR2.Message.Create
+                          (GPR2.Message.Warning,
+                           "Cannot find source or unit for '"
+                           & String (Main.Source.Value)
+                           & "'"));
+                  end if;
+               end;
+            end loop;
+         end if;
+      end if;
+   else
       for File of Opt.Files loop
          declare
             Act : constant Compile.Object'Class :=
@@ -538,12 +568,21 @@ begin
       end loop;
    end if;
 
+   if Opt.Closure_Mode or else not Opt.Files.Is_Empty then
+      Scope := Units_Of_Interest;
+   elsif Opt.All_Projects then
+      Scope := All_Projects;
+   else
+      Scope := Root_Project;
+   end if;
+
    for Action of Opt.Tree.Artifacts_Database.All_Actions loop
-      if (not Opt.Files.Is_Empty
+      if (Scope = Units_Of_Interest
           and then Actions_Of_Interest.Contains (Action.UID))
-        or else (Opt.Files.Is_Empty
-                 and then Action
-                          in Compile.Object'Class)
+        or else
+          (((Scope = Root_Project and then Action.View = Opt.Tree.Root_Project)
+            or else Scope = All_Projects)
+           and then Action in Compile.Object'Class)
       then
          declare
             Act : Compile.Object'Class := Compile.Object'Class (Action);
@@ -555,42 +594,38 @@ begin
             Source_Path      : GPR2.Path_Name.Object;
 
          begin
-            if Opt.All_Projects or else not Action.View.Is_Externally_Built
-            then
+            Act.Load_Signature (Check_Checksums => False);
 
-               Act.Load_Signature (Check_Checksums => False);
-
-               --  Fetch the dependencies of the compilation action if needed
-               if Opt.With_Predefined_Units or else Opt.Dependency_Mode then
-                  if Act in Actions.Process.Compile.Object'Class then
-                     for Dep of Act.Dependencies loop
-                        for View of Opt.Tree.Ordered_Views loop
-                           Source_Path :=
-                             View.Source_Path
-                               (Name            =>
-                                  GPR2.Path_Name.Simple_Name (Dep.Filename),
-                                Allow_Spec_File => True,
-                                Allow_Unit_Name => False);
-                           if Source_Path /= GPR2.Path_Name.Undefined then
-                              if View.Is_Runtime then
-                                 Runtime_Deps.Append (Source_Path);
-                              else
-                                 Non_Runtime_Deps.Append (Source_Path);
-                              end if;
+            --  Fetch the dependencies of the compilation action if needed
+            if Opt.With_Predefined_Units or else Opt.Dependency_Mode then
+               if Act in Actions.Process.Compile.Object'Class then
+                  for Dep of Act.Dependencies loop
+                     for View of Opt.Tree.Ordered_Views loop
+                        Source_Path :=
+                          View.Source_Path
+                            (Name            =>
+                               GPR2.Path_Name.Simple_Name (Dep.Filename),
+                             Allow_Spec_File => True,
+                             Allow_Unit_Name => False);
+                        if Source_Path /= GPR2.Path_Name.Undefined then
+                           if View.Is_Runtime then
+                              Runtime_Deps.Append (Source_Path);
+                           else
+                              Non_Runtime_Deps.Append (Source_Path);
                            end if;
-                        end loop;
+                        end if;
                      end loop;
-                  end if;
+                  end loop;
                end if;
-
-               declare
-                  Signature : constant GPR2.Build.Signature.Object :=
-                    Act.Signature;
-               begin
-                  Print_Action
-                    (Act, Runtime_Deps, Non_Runtime_Deps, Signature);
-               end;
             end if;
+
+            declare
+               Signature : constant GPR2.Build.Signature.Object :=
+                 Act.Signature;
+            begin
+               Print_Action
+                 (Act, Runtime_Deps, Non_Runtime_Deps, Signature);
+            end;
          end;
       end if;
    end loop;
