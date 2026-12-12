@@ -122,10 +122,14 @@ package body GPRinstall.Install is
    --  Append S to the buffer. Double the buffer if needed
 
    procedure Process
-     (Tree    : GPR2.Project.Tree.Object;
-      Project : GPR2.Project.View.Object;
-      Options : GPRinstall.Options.Object);
-   --  Install the give project view
+     (Tree      : GPR2.Project.Tree.Object;
+      Project   : GPR2.Project.View.Object;
+      Options   : GPRinstall.Options.Object;
+      Is_Parent : Boolean := False);
+   --  Install the given project. Is_Parent is set when Project is
+   --  installed because it is the parent of an installed child project, in
+   --  which case it is installed even if it has no sources (abstract
+   --  project).
 
    -------------------
    -- Double_Buffer --
@@ -145,9 +149,10 @@ package body GPRinstall.Install is
    -------------
 
    procedure Process
-     (Tree    : GPR2.Project.Tree.Object;
-      Project : GPR2.Project.View.Object;
-      Options : GPRinstall.Options.Object)
+     (Tree      : GPR2.Project.Tree.Object;
+      Project   : GPR2.Project.View.Object;
+      Options   : GPRinstall.Options.Object;
+      Is_Parent : Boolean := False)
    is
       use GPRtools.Util;
 
@@ -2636,7 +2641,9 @@ package body GPRinstall.Install is
          --  Check if the tool set has been found and we have at least one
          --  language defined.
 
-         if Languages.Length = 0 then
+         if Languages.Length = 0
+           and then (Has_Sources (Project, False) or else Project.Is_Library)
+         then
             raise GPRinstall_Error with
               "cannot find toolchain for the project "
               & String (Project.Name)
@@ -2967,6 +2974,17 @@ package body GPRinstall.Install is
                         Result.Include (L);
                      end if;
                   end loop;
+
+                  --  A child project must always import its parent project,
+                  --  even if the latter has no sources (abstract project).
+
+                  declare
+                     Parent : GPR2.Project.View.Object;
+                  begin
+                     if Project.Check_Parent (Parent) then
+                        Result.Include (Parent);
+                     end if;
+                  end;
 
                   for L of Result loop
                      Content.Append
@@ -3434,7 +3452,8 @@ package body GPRinstall.Install is
       Is_Project_To_Install := Active
         and then (Has_Sources (Project, False)
                   or else Project.Has_Attribute (A.Main)
-                  or else Project.Is_Externally_Built);
+                  or else Project.Is_Externally_Built
+                  or else Is_Parent);
 
       --  If we have an aggregate project we just install separately all
       --  aggregated projects.
@@ -3515,7 +3534,9 @@ package body GPRinstall.Install is
                                  or else For_Dev),
          Executable => Project.Has_Mains);
 
-      if Copy = (Items => False) then
+      if Copy = (Items => False)
+        and then (Has_Sources (Project, False) or else Project.Is_Library)
+      then
          Options.Tree.Reporter.Report
            ("Nothing to be copied in mode "
             & (if For_Dev then "developer" else "usage")
@@ -3556,21 +3577,35 @@ package body GPRinstall.Install is
          end if;
       end if;
 
-      --  If recursive enabled process the imported projects
+      --  A child project requires its parent project, always install it
 
-      if Options.Recursive and then Project.Has_Imports then
-         for P of Project.Imports loop
-            Process (Tree, P, Options);
-         end loop;
+      declare
+         Parent     : GPR2.Project.View.Object;
+         Has_Parent : constant Boolean := Project.Check_Parent (Parent);
+      begin
+         if Has_Parent and then not Installed.Contains (Parent) then
+            Process (Tree, Parent, Options, Is_Parent => True);
+         end if;
 
-         --  Also install all limited with projects
+         --  If recursive enabled process the imported projects, the parent
+         --  project has already been handled above.
 
-         for P of Project.Limited_Imports loop
-            if not P.Is_Runtime then
-               Process (Tree, P, Options);
-            end if;
-         end loop;
-      end if;
+         if Options.Recursive and then Project.Has_Imports then
+            for P of Project.Imports loop
+               if not Has_Parent or else P /= Parent then
+                  Process (Tree, P, Options);
+               end if;
+            end loop;
+
+            --  Also install all limited with projects
+
+            for P of Project.Limited_Imports loop
+               if not P.Is_Runtime then
+                  Process (Tree, P, Options);
+               end if;
+            end loop;
+         end if;
+      end;
    end Process;
 
    procedure Process
