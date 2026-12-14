@@ -140,6 +140,10 @@ endif
 GPR_OPTIONS := -XGPR2_BUILD=${GPR2_BUILD} \
                -XBUILD_ROOT="${CURDIR}/${BUILD_ROOT}"
 
+ifneq (,$(TARGET))
+GPR_OPTIONS += --target=$(TARGET)
+endif
+
 BUILDER     := gprbuild -p -j${PROCESSORS} ${GPR_OPTIONS} \
                ${GPRBUILD_OPTIONS} -XPROFILER=${PROFILER} \
                ${COVERAGE_BUILD_FLAGS}
