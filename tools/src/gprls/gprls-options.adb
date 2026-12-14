@@ -27,6 +27,7 @@ package body GPRls.Options is
    use Ada;
 
    use type Path_Name.Object;
+   use type GPRtools.Options.Reporting_Mode;
 
    function Get_Files_From_List_File
      (File : GPR2.Path_Name.Object) return GPR2.Containers.Value_Set;
@@ -182,6 +183,13 @@ package body GPRls.Options is
          --  Closure mode has precedence over dependency mode
          Options.Dependency_Mode := False;
       end if;
+
+      --  -v only requests the search paths if no project file or files
+      --  are specified. The other options do not have an impact.
+      Options.Only_Display_Paths :=
+        Options.Verbosity = GPRtools.Options.Verbose
+        and then not Options.Project_File.Is_Defined
+        and then Options.Files.Is_Empty;
    end Parse_Command_Line;
 
    ------------------------------

@@ -48,6 +48,7 @@ with GPR2.Project.Tree;
 with GPR2.Project.View;
 with GPR2.Reporter;
 with GPR2.Source_Reference;
+with GPR2.Version;
 
 with GPRtools.Options;
 with GPRtools.Program_Termination;
@@ -67,6 +68,7 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
    use GPRtools.Program_Termination;
    use GPR2.Path_Name;
    use GPR2.Project.View;
+   use type GPRtools.Options.Reporting_Mode;
 
    package Path_Sets is new Ada.Containers.Ordered_Sets
      (Element_Type => GPR2.Path_Name.Object);
@@ -142,6 +144,8 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
      (Comp_Action : Compile.Object'Class)
       return GPR2.Build.Tree_Db.Action_Sets.Set;
    --  Compute all the actions required to compile the given action in the tree
+
+   procedure Display_Paths;
 
    ---------------------
    -- Compute_Closure --
@@ -308,6 +312,81 @@ function GPRls.Main return Ada.Command_Line.Exit_Status is
          end return;
       end;
    end Dependencies_Wrapper;
+
+   -------------------
+   -- Display_Paths --
+   -------------------
+
+   procedure Display_Paths is
+      Sources, Objects : GPR2.Path_Name.Set.Object;
+      Current_Dir : constant GPR2.Path_Name.Object := Create_Directory (".");
+
+      procedure Collect (View : GPR2.Project.View.Object);
+      --  Retrieve the sources and objects paths
+
+      procedure Put_Paths
+        (Title : String; Paths : GPR2.Path_Name.Set.Object;
+         Mask_Current : Boolean := False);
+      --  Print the paths. If Mask_Current is true, replace the current
+      --  directory with <Current_Directory>.
+
+      -------------
+      -- Collect --
+      -------------
+
+      procedure Collect (View : GPR2.Project.View.Object) is
+      begin
+         if View.Kind in With_Source_Dirs_Kind then
+            for Path of View.Source_Directories loop
+               Sources.Append (Path);
+            end loop;
+         end if;
+         if View.Kind = K_Standard then
+            Objects.Append (View.Object_Directory);
+         elsif View.Kind in GPR2.Library_Kind then
+            Objects.Append (View.Library_Ali_Directory);
+         end if;
+      end Collect;
+
+      ---------------
+      -- Put_Paths --
+      ---------------
+
+      procedure Put_Paths
+        (Title : String; Paths : GPR2.Path_Name.Set.Object;
+         Mask_Current : Boolean := False)
+      is
+         Seen : Path_Sets.Set;
+      begin
+         Ada.Text_IO.New_Line;
+         Print_Line (Title & " Search Path:");
+         for Path of Paths loop
+            if not Seen.Contains (Path) then
+               Seen.Insert (Path);
+               Print_Line
+                 ((if Mask_Current and then Path = Current_Dir
+                   then "<Current_Directory>" else String (Path.Dir_Name)), 1);
+            end if;
+         end loop;
+      end Put_Paths;
+   begin
+      Ada.Text_IO.New_Line;
+      GPR2.Version.Display
+        ("GPRLS", "2026", Version_String => GPR2.Version.Long_Value);
+      for View of Opt.Tree loop
+         if not View.Is_Runtime then
+            Collect (View);
+         end if;
+      end loop;
+      if Opt.Tree.Has_Runtime_Project then
+         Collect (Opt.Tree.Runtime_Project);
+      end if;
+      Put_Paths ("Source", Sources);
+      Put_Paths ("Object", Objects);
+      Put_Paths ("Project", Opt.Tree.Project_Search_Paths,
+                 Mask_Current => True);
+      Ada.Text_IO.New_Line;
+   end Display_Paths;
 
    ----------------------------
    -- File_To_Compile_Action --
@@ -612,6 +691,13 @@ begin
 
    if not GPRtools.Options.Load_Project (Opt, GPR2.No_Error) then
       Handle_Program_Termination (Message => "");
+   end if;
+
+   if Opt.Verbosity = GPRtools.Options.Verbose then
+      Display_Paths;
+      if Opt.Only_Display_Paths then
+         return To_Exit_Status (E_Success);
+      end if;
    end if;
 
    if Opt.Tree.Has_Configuration

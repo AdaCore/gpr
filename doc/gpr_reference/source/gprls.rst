@@ -48,6 +48,9 @@ Output selection
 When none of ``-u``, ``-s``, or ``-o`` is given, GPRls prints all three
 categories for each compilation unit.
 
+``-v``
+  Display the version and the source, object, and project search paths.
+
 ``-u``
   Print the unit name for each Ada compilation unit.
 
