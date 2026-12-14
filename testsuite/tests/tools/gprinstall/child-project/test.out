@@ -1,0 +1,18 @@
+=== abstract parent
+Install project Test.Bug
+Install project Test
+test.gpr: installed, contains 'abstract project Test is': True
+test.gpr: installed, contains 'Lib_Dir := "lib";': True
+test-bug.gpr: installed, contains 'with "test";': True
+manifest test: True
+manifest test-bug: True
+=== parent with sources
+Install project Par.Child
+Install project Par
+par.gpr: installed, contains 'library project Par is': True
+par-child.gpr: installed, contains 'with "par";': True
+manifest par: True
+manifest par-child: True
+=== use installed projects
+Bug.Value = 1
+Par.Child.Value = 3

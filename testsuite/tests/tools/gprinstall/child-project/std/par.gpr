@@ -1,0 +1,6 @@
+library project Par is
+   for Source_Dirs use ("psrc");
+   for Object_Dir use ".pobj";
+   for Library_Dir use "plib";
+   for Library_Name use "par";
+end Par;
