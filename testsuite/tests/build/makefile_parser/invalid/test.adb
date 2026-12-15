@@ -33,6 +33,7 @@ begin
    Check_Invalid ("only_timestamp");
    Check_Invalid ("wrong_object");
    Check_Invalid ("missing_colon");
+   Check_Invalid ("data_before_continuation");
    Check_Invalid ("invalid_filename");
    Check_Invalid ("partial_dependencies");
    Check_Invalid ("unfinished_continuation");

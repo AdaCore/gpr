@@ -401,6 +401,17 @@ package body GPR2.Build.Makefile_Parser is
                   --  Raise the flag to exit the object search
                   Object_Found := True;
 
+               --  Support leading continuation lines which is the case for
+               --  legacy toolchains when generating dependency rules for
+               --  files with long filenames.
+
+               elsif Header = '\'
+                 and then not Non_Ignorable_Data
+                 and then (File.Check ("" & ASCII.LF)
+                           or else File.Check ("" & ASCII.CR))
+               then
+                  First_Char := True;
+
                elsif Header not in ASCII.CR | ASCII.LF | ASCII.HT | ' ' then
                   --  We have some "not ignorable" information in the makefile
                   --  that aren't escaped with '#' at the start of the line.
