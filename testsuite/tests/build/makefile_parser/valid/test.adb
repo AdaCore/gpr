@@ -286,5 +286,16 @@ begin
       Check_Escaped_Filename ("leading_backslash.d", "leading.o", "\""bar.c");
    end if;
 
+   Put_Line ("Step 9 - Test 5.04a1 leading continuation");
+   All_Deps.Clear;
+   Assert
+     (GPR2.Build.Makefile_Parser.Dependencies
+        (GPR2.Path_Name.Create_File ("leading_continuation.d", Directory),
+         Object_Foo, All_Deps),
+      "Parsing leading_continuation.d");
+   Assert (Integer (All_Deps.Length), 2, "Two dependencies");
+   Assert (All_Deps.Contains ("foo.c"), "contains foo.c");
+   Assert (All_Deps.Contains ("foo.h"), "contains foo.h");
+
    return Report;
 end Test;
