@@ -1,0 +1,4 @@
+with "../p.gpr";
+abstract project P.C extends "../empty/other.gpr" is
+   Result := V;
+end P.C;

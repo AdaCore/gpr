@@ -1,0 +1,2 @@
+abstract project App extends "../orphan/p-c.gpr" is
+end App;

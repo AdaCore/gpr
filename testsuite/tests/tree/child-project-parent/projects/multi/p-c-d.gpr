@@ -1,0 +1,4 @@
+with "p-c.gpr";
+abstract project P.C.D is
+   Result := V;
+end P.C.D;

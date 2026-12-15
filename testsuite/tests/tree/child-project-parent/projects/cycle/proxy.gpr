@@ -1,0 +1,3 @@
+limited with "p-c.gpr";
+abstract project Proxy extends "../p.gpr" is
+end Proxy;

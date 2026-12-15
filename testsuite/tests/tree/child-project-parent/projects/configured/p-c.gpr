@@ -1,0 +1,3 @@
+project P.C is
+   for Source_Dirs use ();
+end P.C;

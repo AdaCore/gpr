@@ -77,6 +77,10 @@ package body GPR2.Tree_Internal is
        Sloc : Source_Reference.Object'Class);
    --  Append a lint message to Self.Messages
 
+   procedure Check_Parents
+     (Self : in out Object; Views : Project.View.Vector.Object);
+   --  Check child project relationships once the graph is complete
+
    function Register_View
      (Def : in out View_Internal.Data) return Project.View.Object
      with Post => Register_View'Result.Is_Defined;
@@ -190,6 +194,35 @@ package body GPR2.Tree_Internal is
          return Self.Root_Project.Apply_Root_And_Subdirs (PRA.Object_Dir);
       end if;
    end Artifacts_Dir;
+
+   -------------------
+   -- Check_Parents --
+   -------------------
+
+   procedure Check_Parents
+     (Self : in out Object; Views : Project.View.Vector.Object)
+   is
+      Parent : Project.View.Object;
+   begin
+      for V of Views loop
+         declare
+            P_Name : constant Optional_Name_Type := Parent_Name (V.Name);
+            Data   : constant View_Internal.Const_Ref :=
+                       View_Internal.Get_RO (V);
+            Sloc   : constant Source_Reference.Object :=
+                       Data.Trees.Project.Name_Source_Reference;
+         begin
+            if P_Name /= No_Name and then not V.Check_Parent (Parent) then
+               Self.Error
+                 ("project """ & String (V.Name)
+                  & """ does not import or extend project """
+                  & String (P_Name) & '"',
+                  (if Sloc.Is_Defined then Sloc
+                   else Source_Reference.Create (V.Path_Name.Value, 0, 0)));
+            end if;
+         end;
+      end loop;
+   end Check_Parents;
 
    -------------------
    -- Clear_Sources --
@@ -1193,6 +1226,9 @@ package body GPR2.Tree_Internal is
       --  Used to check for duplicate project names possibly in
       --  different (inconsistent naming) filenames.
 
+      Loaded_Views : Project.View.Vector.Object;
+      --  Views whose relationships must be checked after recursive loading
+
       Search_Paths : Path_Name.Set.Object := Self.Search_Paths.All_Paths;
       --  Search path to be complemented later with values from the
       --  Project_Path attribute.
@@ -1569,6 +1605,8 @@ package body GPR2.Tree_Internal is
                      Predecessor => View.Extended_Root.Id);
                end if;
             end;
+
+            Loaded_Views.Append (View);
 
          else
             if Parent.Is_Defined
@@ -2069,6 +2107,12 @@ package body GPR2.Tree_Internal is
                end;
             end if;
          end;
+
+         if not Self.Pre_Conf_Mode
+           and then not Self.Messages.Has_Critical_Error
+         then
+            Check_Parents (Self, Loaded_Views);
+         end if;
 
          return Result;
       end;

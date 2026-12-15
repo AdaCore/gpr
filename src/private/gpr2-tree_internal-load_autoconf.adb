@@ -749,6 +749,16 @@ begin
          end loop;
 
          if Languages.Length = 0 then
+            --  There will be no configured reload. Validate the completed
+            --  graph now, including abstract projects without languages.
+
+            Check_Parents (Self, Self.Ordered_Views);
+
+            if Self.Messages.Has_Critical_Error then
+               raise Project_Error
+                 with Project_Path.String_Value & " semantic error";
+            end if;
+
             if not Self.Root_Project.Is_Abstract then
                Self.Append_Message
                  (Message.Create

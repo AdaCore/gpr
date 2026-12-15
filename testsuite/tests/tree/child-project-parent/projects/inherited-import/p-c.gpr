@@ -1,0 +1,2 @@
+abstract project P.C extends "../wrapper.gpr" is
+end P.C;

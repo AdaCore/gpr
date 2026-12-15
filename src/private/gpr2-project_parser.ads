@@ -107,6 +107,12 @@ private package GPR2.Project_Parser is
      with Pre => Self.Is_Defined;
    --  The name of the project file
 
+   function Name_Source_Reference
+     (Self : Object) return GPR2.Source_Reference.Object
+     with Pre => Self.Is_Defined;
+   --  Location of the declared project name, or Undefined for a project
+   --  created without parsing a file.
+
    function Path_Name (Self : Object) return Path_Name.Object
      with Pre => Self.Is_Defined;
    --  The full path name of the project file
@@ -173,6 +179,7 @@ private
 
    type Object is tagged record
       Name      : Unbounded_String;
+      Name_Sloc : GPR2.Source_Reference.Object;
       File      : GPR2.Path_Name.Object;
       Qualifier : Project_Kind := K_Standard;
       Expl_Qual : Boolean      := False; -- Explicit qualifier
@@ -192,6 +199,10 @@ private
 
    function Is_Defined (Self : Object) return Boolean is
      (Self /= Undefined);
+
+   function Name_Source_Reference
+     (Self : Object) return GPR2.Source_Reference.Object
+   is (Self.Name_Sloc);
 
    function Skip_Sources
      (Self : Object) return Containers.Filename_Source_Reference

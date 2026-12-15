@@ -1,0 +1,2 @@
+abstract project Base is
+end Base;
