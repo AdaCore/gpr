@@ -103,9 +103,9 @@ ALL_GPR2TOOLS     := $(wildcard ${SOURCE_DIR}/tools/projects/gpr2tools-*.gpr)
 
 # adapt build dirs to out-of-tree builds
 ifeq (${SOURCE_DIR},.)
-BUILD_ROOT        := .build
+BUILD_ROOT        := ${CURDIR}/.build
 else
-BUILD_ROOT        := .
+BUILD_ROOT        := ${CURDIR}
 endif
 
 KB_BUILD_DIR      := ${BUILD_ROOT}/kb
@@ -129,7 +129,7 @@ else
            --src-subdirs=gnatcov-instr \
 	       -cargs:Ada -gnat2022 -gnatwA -margs
    COVERAGE_INSTR_FLAGS := --ada 2022 -XGPR2_BUILD=${GPR2_BUILD} \
-           -XBUILD_ROOT="${CURDIR}/${BUILD_ROOT}" \
+           -XBUILD_ROOT="${BUILD_ROOT}" \
            -XLIBRARY_TYPE=static -XXMLADA_BUILD=static
    COVERAGE_INSTR       := gnatcov instrument --level $(GNATCOV_LEVEL) \
            --dump-trigger=atexit \
@@ -138,7 +138,7 @@ endif
 
 # Command line helpers:
 GPR_OPTIONS := -XGPR2_BUILD=${GPR2_BUILD} \
-               -XBUILD_ROOT="${CURDIR}/${BUILD_ROOT}"
+               -XBUILD_ROOT="${BUILD_ROOT}"
 
 ifneq (,$(TARGET))
 GPR_OPTIONS += --target=$(TARGET)
@@ -150,7 +150,7 @@ BUILDER     := gprbuild -p -j${PROCESSORS} ${GPR_OPTIONS} \
 INSTALLER   := gprinstall -p -f ${GPR_OPTIONS} --prefix='${prefix}' \
                ${GPRINSTALL_OPTIONS} ${COVERAGE_INSTALL_FLAGS}
 CLEANER     := gprclean -eL -p ${RBD} -XGPR2_BUILD=${GPR2_BUILD} \
-               -XBUILD_ROOT="${CURDIR}/${BUILD_ROOT}"
+               -XBUILD_ROOT="${BUILD_ROOT}"
 UNINSTALLER := ${INSTALLER} -p -f --uninstall
 
 # attributes documentation generation
@@ -170,7 +170,7 @@ ${KB_BUILD_DIR}:
 	mkdir -p ${KB_BUILD_DIR}
 
 ${KB_BUILD_DIR}/collect_kb: ${KB_BUILD_DIR} $(wildcard ${SOURCE_DIR}/kb/tool/*.ad[bs]) ${GPR2KB}
-	gprbuild -p -P ${GPR2KB} -XKB_BUILD_DIR=${KB_BUILD_DIR} --relocate-build-tree
+	gprbuild -p -P ${GPR2KB} -XKB_BUILD_DIR=${KB_BUILD_DIR}
 
 ${KB_BUILD_DIR}/gpr2-kb-embedded.adb: ${KB_BUILD_DIR}/collect_kb $(wildcard $(GPR2KBDIR)/*)
 	${KB_BUILD_DIR}/collect_kb -o ${KB_BUILD_DIR} ${GPR2KBDIR}
@@ -286,7 +286,7 @@ ${DOCOUT}: force
 docgen:
 	${GPRDOC} > ${DOCOUT}
 	${GPRDOC} --display=json > ${SOURCE_DIR}/testsuite/tests/tools/gprdoc/attrs.json
-	make -C ${SOURCE_DIR}/doc gen GPRDOC_FILE="../${DOCOUT}"
+	make -C ${SOURCE_DIR}/doc gen GPRDOC_FILE="${DOCOUT}"
 
 
 ###########
