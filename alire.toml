@@ -28,7 +28,7 @@ GPR2KBDIR.set = "$$GPRCONFIG_KB_ALIRE_PREFIX/db"
 
 [[actions]]
 type = "pre-build"
-command = ["make", ".build/kb/collect_kb", ".build/kb/gpr2-kb-embedded.ads", ".build/kb/gpr2-kb-embedded.adb"]
+command = ["make", "build-kb"]
 
 [[pins]]
 gnatcoll = { url='https://github.com/AdaCore/gnatcoll-core.git' }
