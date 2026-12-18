@@ -28,6 +28,7 @@
 # Setup:                   make [VAR=VALUE] setup (see below)
 # Build libgpr2 & tools:   make
 # Build libgpr2:           make build-libs
+# Build embedded KB:       make build-kb
 # Install libgpr2 & tools: make install
 # Install libgpr2:         make install-libs
 
@@ -157,7 +158,7 @@ UNINSTALLER := ${INSTALLER} -p -f --uninstall
 GPRDOC      := ${BUILD_ROOT}/${GPR2_BUILD}/gprdoc
 DOCOUT      := ${BUILD_ROOT}/attributes.json
 
-.PHONY: force doc
+.PHONY: force build-kb
 
 #########
 # build #
@@ -166,6 +167,8 @@ DOCOUT      := ${BUILD_ROOT}/attributes.json
 all: ${LIBGPR2_TYPES:%=build-lib-%} build-tools
 
 # Knowledge base
+build-kb: ${KB_BUILD_DIR}/gpr2-kb-embedded.ads ${KB_BUILD_DIR}/gpr2-kb-embedded.adb
+
 ${KB_BUILD_DIR}:
 	mkdir -p ${KB_BUILD_DIR}
 
