@@ -158,7 +158,7 @@ UNINSTALLER := ${INSTALLER} -p -f --uninstall
 GPRDOC      := ${BUILD_ROOT}/${GPR2_BUILD}/gprdoc
 DOCOUT      := ${BUILD_ROOT}/attributes.json
 
-.PHONY: force doc build-kb
+.PHONY: force build-kb
 
 #########
 # build #
